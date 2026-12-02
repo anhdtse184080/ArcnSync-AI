@@ -1,6 +1,5 @@
 import React from 'react';
 import { Header } from '@/components/layout';
-import { Footer } from '@/components/layout';
 
 interface AdminPageFrameProps {
   title: string;
@@ -22,7 +21,6 @@ export const AdminPageFrame: React.FC<AdminPageFrameProps> = ({ title, descripti
       </div>
       {children}
     </main>
-    <Footer />
   </div>
 );
 

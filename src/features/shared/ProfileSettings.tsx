@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, LockKeyhole, UserRound } from 'lucide-react';
-import { Footer, Header } from '@/components/layout';
+import { Header } from '@/components/layout';
 import { roleBadgeClass } from '@/components/ui/status';
 import { ApiError, getCurrentUser } from '@/services/authService';
 import { changeMyPassword, getMyProfile, updateMyProfile, type UserProfile } from '@/services/userService';
@@ -164,7 +164,6 @@ export const ProfileSettings: React.FC = () => {
         </div>
       </div>
     </main>
-    <Footer/>
   </div>;
 };
 

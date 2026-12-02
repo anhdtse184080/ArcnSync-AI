@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import { t } from '@/i18n';
 import { Header } from '@/components/layout';
-import { Footer } from '@/components/layout';
 import { ApiError, getCurrentUser, logout } from '@/services/authService';
 import type { UserRole } from '@/types/role';
 import { Button, Modal, Notice, toast } from '@/components/ui';
@@ -98,7 +97,6 @@ const Shell: React.FC<{ role?: UserRole; backTo?: string; children: React.ReactN
       {backTo && <Link to={backTo} className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-brand-text hover:text-dark"><ArrowLeft size={16} /> Back to project</Link>}
       {children}
     </main>
-    <Footer />
   </div>
 );
 

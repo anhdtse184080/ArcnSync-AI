@@ -7,7 +7,6 @@ import {
   ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import { Header } from '@/components/layout';
-import { Footer } from '@/components/layout';
 import { ApiError } from '@/services/authService';
 import {
   createProject,
@@ -559,7 +558,6 @@ export const StaffProjects: React.FC = () => {
         </div>
       )}
 
-      <Footer />
     </div>
   );
 };

@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Send, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { Header } from '@/components/layout';
-import { Footer } from '@/components/layout';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { t } from '@/i18n';
 import { ApiError } from '@/services/authService';
@@ -459,7 +458,6 @@ export const CreateContract: React.FC<CreateContractProps> = ({ onAlreadyExists 
         </div>
       </main>
 
-      <Footer />
     </div>
   );
 };

@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { Header } from '@/components/layout';
-import { Footer } from '@/components/layout';
 import { useDemoWorkspace } from '@/hooks/useDemoWorkspace';
 
 const statusStyle: Record<string, string> = {
@@ -41,7 +40,6 @@ export const StaffRequests: React.FC = () => {
           <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead className="bg-sand-50 text-xs uppercase text-slate-500"><tr>{['Homeowner', 'Project', 'Type', 'Budget', 'Submitted', 'Status', 'Designer', ''].map((label) => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead><tbody>{visible.map((item) => <tr key={item.id} className="border-b border-line"><td className="px-4 py-4 font-semibold">{item.homeowner}</td><td className="px-4 py-4">{item.projectName}</td><td className="px-4 py-4">{item.type}</td><td className="px-4 py-4">{item.budget}</td><td className="px-4 py-4">{item.submittedAt}</td><td className="px-4 py-4"><span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyle[item.status] ?? 'bg-slate-100 text-slate-700'}`}>{item.status}</span></td><td className="px-4 py-4">{item.designer}</td><td className="px-4 py-4"><button onClick={() => navigate(`/staff-request-detail?projectId=${item.projectId}`)} className="font-semibold text-brand-text">Open</button></td></tr>)}</tbody></table>{visible.length === 0 && <p className="p-8 text-center text-slate-500">No requests match this filter.</p>}</div>
         </section>
       </main>
-      <Footer />
     </div>
   );
 };

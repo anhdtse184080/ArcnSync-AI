@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Download, CalendarDays } from 'lucide-react';
 import { Header } from '@/components/layout';
-import { Footer } from '@/components/layout';
 import { useDemoWorkspace } from '@/hooks/useDemoWorkspace';
 import { workspaceApi } from '@/services/workspaceApi';
 
@@ -37,7 +36,6 @@ export const StaffRequestDetail: React.FC = () => {
           <aside className="space-y-6"><section className="bg-surface rounded-2xl border border-line p-6"><h2 className="font-bold mb-4">Assign designer</h2><select value={selectedDesigner} onChange={(event) => setSelectedDesigner(event.target.value)} className="w-full rounded-lg border border-line p-2 text-sm"><option value="designer.demo@archsync.test">Nguyen Linh</option></select><button disabled={saving} onClick={assignDesigner} className="mt-3 w-full rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white disabled:opacity-60">{saving ? 'Saving…' : 'Assign to project'}</button></section><section className="bg-surface rounded-2xl border border-line p-6"><h2 className="font-bold mb-4">Homeowner</h2><p className="font-semibold">{project.homeowner}</p><p className="text-sm text-slate-500">{project.homeownerEmail}</p><button onClick={() => navigate(`/messages?projectId=${project.id}`)} className="mt-4 text-brand-text font-semibold">Open project chat</button></section><section className="bg-surface rounded-2xl border border-line p-6"><h2 className="font-bold mb-3">Activity</h2>{projectActivity.map((item) => <p key={item.id} className="mt-3 text-sm text-slate-600">{item.actor} · {item.action} · {item.at}</p>)}</section></aside>
         </div>
       </main>
-      <Footer />
     </div>
   );
 };

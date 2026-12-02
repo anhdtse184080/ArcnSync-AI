@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Building2, CheckCircle2, Clock3, CreditCard, FileText, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
 import { Logo } from '@/components/common';
-import { Footer } from '@/components/layout';
 import { projectApi } from '@/features/projects/projectApi';
 import type { Project } from '@/features/projects/projectApi';
 import { getProjectContract } from '@/features/projects/services/contractsApi';
@@ -187,7 +186,6 @@ export function HomeownerPayments() {
           </>
         )}
       </main>
-      <Footer />
     </div>
   );
 }

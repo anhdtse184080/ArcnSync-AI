@@ -2,7 +2,6 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FileText, Edit3, Layers, Users, Video, Plus } from 'lucide-react';
 import { Header } from '@/components/layout';
-import { Footer } from '@/components/layout';
 import { useDemoWorkspace } from '@/hooks/useDemoWorkspace';
 
 export const StaffDashboard: React.FC = () => {
@@ -247,7 +246,6 @@ export const StaffDashboard: React.FC = () => {
         </div>
       </main>
 
-      <Footer />
     </div>
   );
 };

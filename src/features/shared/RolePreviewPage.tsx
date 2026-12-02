@@ -2,7 +2,6 @@ import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { Header } from '@/components/layout';
-import { Footer } from '@/components/layout';
 import { ROLE_CONFIG } from '@/types/role';
 import type { UserRole } from '@/types/role';
 
@@ -40,7 +39,6 @@ export const RolePreviewPage: React.FC<RolePreviewPageProps> = ({ role }) => {
           </div>
         </section>
       </main>
-      <Footer />
     </div>
   );
 };

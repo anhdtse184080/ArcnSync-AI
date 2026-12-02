@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Bell, Plus, UserCog } from 'lucide-react';
 import { Header } from '@/components/layout';
-import { Footer } from '@/components/layout';
 import { useDemoWorkspace } from '@/hooks/useDemoWorkspace';
 import { ApiError } from '@/services/authService';
 import { assignLeadDesigner, type ProjectDesignerRef } from '@/features/projects/projectApi';
@@ -413,7 +412,6 @@ export const StaffProjectDetail: React.FC = () => {
         </div>
       </main>
 
-      <Footer />
     </div>
   );
 };

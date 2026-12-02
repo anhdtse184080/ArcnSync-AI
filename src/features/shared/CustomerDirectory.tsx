@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Search, Users } from 'lucide-react';
 import { PageHeader } from '@/components/ui';
-import { Footer, Header } from '@/components/layout';
+import { Header } from '@/components/layout';
 import { ApiError, getCurrentUser } from '@/services/authService';
 import { getCustomers, type CustomerAccount } from '@/services/userService';
 
@@ -61,7 +61,6 @@ export const CustomerDirectory: React.FC = () => {
         {loading ? <p className="py-12 text-center text-sm text-slate-500">Searching customer accounts…</p> : customers.length > 0 ? <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm"><thead className="bg-sand-50 text-xs uppercase tracking-wide text-subtext"><tr><th className="px-4 py-3">Customer</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{customers.map((customer) => <tr key={customer.id}><td className="px-4 py-4 font-semibold text-ink">{customer.fullName}</td><td className="px-4 py-4 text-slate-600">{customer.email}</td><td className="px-4 py-4"><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">{customer.status ?? 'ACTIVE'}</span></td></tr>)}</tbody></table></div> : searched && !error ? <div className="py-12 text-center"><Users size={28} className="mx-auto text-slate-300"/><p className="mt-3 text-sm font-semibold text-ink">No active customer found for this email.</p><p className="mt-1 text-xs text-slate-500">Only registered customer accounts with ACTIVE status are returned.</p></div> : !error ? <p className="py-10 text-center text-sm text-slate-500">Enter an email address to search for an active customer.</p> : null}
       </section>
     </main>
-    <Footer/>
   </div>;
 };
 

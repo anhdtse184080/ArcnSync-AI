@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Header } from '@/components/layout';
-import { Footer } from '@/components/layout';
 
 export const StaffAddendum: React.FC = () => {
   const navigate = useNavigate();
@@ -18,7 +17,6 @@ export const StaffAddendum: React.FC = () => {
           <section className="bg-surface rounded-2xl border border-line p-6"><h2 className="font-bold mb-5">Terms</h2><div className="grid md:grid-cols-3 gap-4"><label className="text-sm font-semibold">Extra rounds<div className="flex items-center gap-3 mt-2"><button onClick={() => setRounds(Math.max(1, rounds - 1))} className="w-10 h-10 rounded-lg bg-slate-100">−</button><b>{rounds}</b><button onClick={() => setRounds(Math.min(3, rounds + 1))} className="w-10 h-10 rounded-lg bg-slate-100">+</button></div></label><label className="text-sm font-semibold">Fee per round<input readOnly value="VND 5M" className="block w-full mt-2 h-11 rounded-xl border border-line px-3 font-normal" /></label><label className="text-sm font-semibold">Timeline extension<select className="block w-full mt-2 h-11 rounded-xl border border-line px-3 font-normal"><option>No change</option><option>+1 week</option><option>+2 weeks</option></select></label></div><p className="text-sm text-slate-500 mt-4">The additional fee is due when the homeowner signs the addendum.</p></section>
         </div><aside className="space-y-4"><section className="bg-surface rounded-2xl border border-line p-6"><p className="text-xs uppercase tracking-wider text-teal-700 font-bold">Contract addendum</p><h2 className="text-xl font-bold mt-2">To C-2026-014</h2><dl className="mt-5 space-y-4 text-sm"><div className="flex justify-between"><dt className="text-slate-500">Original fee</dt><dd>VND 68M</dd></div><div className="flex justify-between"><dt className="text-slate-500">Extra rounds</dt><dd>{rounds} × VND 5M</dd></div><div className="flex justify-between font-bold"><dt>New total fee</dt><dd>VND {68 + rounds * 5}M</dd></div><div className="flex justify-between"><dt className="text-slate-500">Design rounds</dt><dd>3 → {3 + rounds}</dd></div></dl></section><button onClick={() => navigate('/staff-contract-detail')} className="w-full rounded-xl bg-brand text-white font-semibold py-3">Send to homeowner</button><p className="text-xs text-slate-500">Staff prepares the addendum. The homeowner reviews and signs online.</p></aside></div>
       </main>
-      <Footer />
     </div>
   );
 };

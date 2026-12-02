@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Edit2, X, Lock, ChevronDown, Image as ImageIcon, LoaderCircle } from 'lucide-react';
-import { Header, Footer } from '@/components/layout';
+import { Header } from '@/components/layout';
 import { toast } from '@/components/ui';
 import { ApiError } from '@/services/authService';
 import { designStyleService, type DesignStyle } from '@/services/designStyleService';
@@ -1051,7 +1051,6 @@ export const AdminMasterData: React.FC = () => {
         </div>
       )}
 
-      <Footer />
     </div>
   );
 };

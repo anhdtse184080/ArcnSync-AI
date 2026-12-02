@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Building2, ChevronDown, ChevronLeft, ChevronRight, DoorOpen, LoaderCircle, Search, X } from 'lucide-react';
-import { Footer, Header } from '@/components/layout';
+import { Header } from '@/components/layout';
 import { PageHeader } from '@/components/ui';
 import { ApiError, getCurrentUser } from '@/services/authService';
 import { apartmentService, type Apartment, type ApartmentFloor, type ApartmentRoom } from '@/services/apartmentService';
@@ -136,7 +136,6 @@ export const ApartmentManagement: React.FC = () => {
         <div className="mt-5 flex items-center justify-between border-t border-line pt-4 text-sm text-slate-500"><span>{total} properties</span><div className="flex gap-2"><button type="button" disabled={page <= 1 || loading} onClick={() => void load(page - 1, query)} className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 disabled:opacity-40"><ChevronLeft size={15}/> Previous</button><span className="px-2 py-2">{page} / {pageCount}</span><button type="button" disabled={page >= pageCount || loading} onClick={() => void load(page + 1, query)} className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 disabled:opacity-40">Next <ChevronRight size={15}/></button></div></div>
       </section>
     </main>
-    <Footer/>
 
     {selected && <div className="fixed inset-0 z-[70] flex justify-end bg-dark/40" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><aside role="dialog" aria-modal="true" aria-labelledby="apartment-detail-title" className="h-full w-full max-w-2xl overflow-y-auto bg-surface p-6 shadow-2xl sm:p-8">
       <div className="mb-6 flex items-start justify-between"><div><p className="text-sm font-semibold text-brand-text">Property details</p><h2 id="apartment-detail-title" className="mt-1 text-2xl font-extrabold text-ink">{selected.buildingName} · {selected.unitNo}</h2><p className="mt-1 text-sm text-slate-500">{selected.address}</p></div><button type="button" onClick={() => setSelected(null)} aria-label="Close details" className="rounded-lg p-2 text-subtext hover:bg-slate-100"><X size={20}/></button></div>

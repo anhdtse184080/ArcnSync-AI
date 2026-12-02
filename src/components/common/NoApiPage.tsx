@@ -1,6 +1,5 @@
 import React from 'react';
 import { Header } from '@/components/layout';
-import { Footer } from '@/components/layout';
 import { getCurrentUser } from '@/services/authService';
 import type { UserRole } from '@/types/role';
 
@@ -21,7 +20,6 @@ export const NoApiPage: React.FC<NoApiPageProps> = ({ role, title }) => {
           <h1 className="mt-3 text-2xl font-bold text-ink">Trống - chưa có API</h1>
         </section>
       </main>
-      <Footer />
     </div>
   );
 };

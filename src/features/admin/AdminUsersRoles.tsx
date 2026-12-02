@@ -9,7 +9,7 @@ import {
   AlertCircle,
   X,
 } from 'lucide-react';
-import { Header, Footer } from '@/components/layout';
+import { Header } from '@/components/layout';
 import { useAdminUsers } from '@/features/admin/hooks/useAdminUsers';
 import type { AdminRole, UserFilterCategory } from '@/types/admin';
 
@@ -635,7 +635,6 @@ export const AdminUsersRoles: React.FC = () => {
         </div>
       )}
 
-      <Footer />
     </div>
   );
 };

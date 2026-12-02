@@ -7,7 +7,8 @@ export function AppShell({ children, footer }: {
   wide?: boolean;
   footer?: boolean;
 }) {
-  const showFooter = footer ?? true;
+  // The footer belongs to the public home page; app pages leave it out unless they ask.
+  const showFooter = footer ?? false;
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas font-sans text-slate-900">
