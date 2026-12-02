@@ -225,8 +225,8 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
             x={-e.width_mm / 2000} y={-e.depth_mm / 2000} width={e.width_mm / 1000} height={Math.max(e.depth_mm / 1000, 0.04)}
             fill="none" stroke={DIFF_COLORS.moved} strokeDasharray="4 3" strokeWidth={1.5} opacity={0.6} vectorEffect="non-scaling-stroke" />
         ))}
-        {/* selected and highlighted items on top, so a lamp is not hidden under its table */}
-        {[...shown.filter((e) => !(e.id === selectedId || highlight?.[e.id])), ...shown.filter((e) => e.id === selectedId || highlight?.[e.id])].map(item)}
+        {/* draw order: items, then the selected or highlighted one, then lights on top (a pendant over a table stays visible and clickable) */}
+        {shown.map((e, i) => ({ e, i, rank: (e.element_type === 'LIGHTING' ? 2 : 0) + (e.id === selectedId || highlight?.[e.id] ? 1 : 0) })).sort((a, b) => a.rank - b.rank || a.i - b.i).map(({ e }) => item(e))}
         {dimmed?.map((b, i) => <path key={`dim${i}`} d={ring(b)} fill={STAGE_BG} fillOpacity={0.62} className="pointer-events-none" />)}
         {interactive && s.rooms.map((r) => (
           <text key={`${r.name}-${r.label[0]}-${r.label[1]}`} x={r.label[0]} y={-r.label[1]} textAnchor="middle" className="pointer-events-none"

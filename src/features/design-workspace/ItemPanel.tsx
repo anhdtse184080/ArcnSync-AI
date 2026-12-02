@@ -1,12 +1,29 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ImageOff } from 'lucide-react';
+import { Box, ImageOff } from 'lucide-react';
 import { Button, EmptyState, ErrorState, Input, Skeleton, StatusChip } from '@/components/ui';
+import { ModelViewerDialog } from '@/components/viewer';
 import { errorText, t } from '@/i18n';
 import { fetchBlobUrl } from '@/services/authService';
 import { designApi } from './designApi';
 import { elementCategory, elementName, formatVnd, isNotChosenItem, isUnknownItem, productSize } from './logic';
-import type { DesignElement, ProductOption, Role } from './types';
+import type { DesignElement, Product, ProductOption, Role } from './types';
+
+/** Model of one product for this item, through the project-scoped route (the homeowner may use it). */
+const productModelPath = (elementId: string, p: Pick<Product, 'id' | 'model_3d_url'>) =>
+  p.model_3d_url ? designApi.elementModelPath(elementId, p.id) : null;
+
+interface ViewerState { title: string; path: string; sample: boolean }
+
+/** Small "3D" button over a product card: opens the model viewer. */
+function View3dButton({ label, onClick, className = '' }: { label: string; onClick: () => void; className?: string }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label}
+      className={`inline-flex items-center gap-1 rounded-md border border-line bg-surface/95 px-1.5 py-0.5 text-[11px] font-semibold text-ink shadow-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-brand ${className}`}>
+      <Box aria-hidden className="h-3.5 w-3.5" />3D
+    </button>
+  );
+}
 
 interface Props {
   role: Role;
@@ -53,6 +70,7 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
   const [options, setOptions] = useState<ProductOption[] | null>(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const [viewer, setViewer] = useState<ViewerState | null>(null);
   const unknown = elements.filter(isUnknownItem);
   const notChosen = elements.filter(isNotChosenItem);
   const nextNotChosen = notChosen.find((x) => x.id !== e?.id);
@@ -61,7 +79,7 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
   useEffect(() => {
     let alive = true;
     if (elementId) designApi.listProductOptions(elementId).then((o) => alive && setOptions(o), (err) => alive && setError(errorText(err)));
-    return () => { alive = false; setOptions(null); setError(''); };
+    return () => { alive = false; setOptions(null); setError(''); setViewer(null); };
   }, [elementId, reload]);
 
   if (!e) {
@@ -79,6 +97,9 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
   const mountM = e.overrides?.mountHeight ?? (e.product?.specifications?.mountHeight as number | undefined);
   const alts = (options ?? []).filter((p) => p.id !== e.product?.id);
   const size = e.product ? productSize(e.product) : null;
+  const chosenModel = e.product && elementId ? productModelPath(elementId, e.product) : null;
+  // No real product (or it has no model yet): the category's sample model, clearly labelled as such.
+  const sampleModel = !chosenModel && elementId ? e.default_model_url : null;
 
   return (
     <div className="h-full min-h-0 space-y-4 overflow-y-auto p-4">
@@ -114,6 +135,14 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
         <p className="rounded-lg bg-accent-soft px-3 py-2.5 text-[13px] text-accent-text">{t('ws.noProductYet', { name: elementName(e, role) })}</p>
       )}
 
+      {(chosenModel || sampleModel) && (
+        <Button size="sm" className="w-full" onClick={() => setViewer(chosenModel
+          ? { title: e.product!.name, path: chosenModel, sample: false }
+          : { title: elementCategory(e, role), path: sampleModel!, sample: true })}>
+          <Box aria-hidden className="h-4 w-4" />{chosenModel ? t('viewer.view3d') : t('viewer.sampleModel')}
+        </Button>
+      )}
+
       {canComment && <p className="text-xs text-subtext">{t('ws.pressCToComment')}</p>}
 
       {isUnknownItem(e) && (
@@ -145,23 +174,34 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
             <div className="grid grid-cols-2 gap-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-40 w-full" />)}</div>
           ) : !alts.length ? <EmptyState compact title={t('ws.noAlternatives')} /> : (
             <ul className="grid grid-cols-2 gap-2">
-              {alts.slice(0, ALT_SHOWN).map((p) => (
+              {alts.slice(0, ALT_SHOWN).map((p) => {
+                const altModel = productModelPath(e.id, p);
+                return (
                 <li key={p.id} className="flex flex-col rounded-lg border border-line p-2 text-xs">
-                  <Thumb path={p.thumbnail_url} className="aspect-[4/3] w-full" />
+                  <div className="relative">
+                    <Thumb path={p.thumbnail_url} className="aspect-[4/3] w-full" />
+                    {altModel && <View3dButton label={t('viewer.view3dOf', { name: p.name })} className="absolute bottom-1 left-1"
+                      onClick={() => setViewer({ title: p.name, path: altModel, sample: false })} />}
+                  </div>
                   <p className="mt-1.5 line-clamp-2 font-medium leading-snug text-ink">{p.name}</p>
                   <p className="truncate text-subtext">{p.supplier_name}</p>
-                  <div className="mt-auto flex items-center justify-between gap-1 pt-1.5">
+                  <div className="mt-auto flex flex-col gap-1.5 pt-1.5">
                     <span className="font-semibold tabular-nums text-ink">{formatVnd(p.unit_price)}</span>
-                    {editable ? <Button size="sm" className="h-7 px-2 text-xs" onClick={() => onChange({ product: p, choice: 'CHOSEN' })}>{t('ws.swap')}</Button>
-                      : onSuggest && <Button size="sm" className="h-7 px-2 text-xs" onClick={() => onSuggest(p)}>{t('ws.suggestThis')}</Button>}
+                    {editable ? <Button size="sm" className="h-7 w-full px-2 text-xs" onClick={() => onChange({ product: p, choice: 'CHOSEN' })}>{t('ws.swap')}</Button>
+                      : onSuggest && <Button size="sm" className="h-7 w-full px-2 text-xs" onClick={() => onSuggest(p)}>{t('ws.suggestThis')}</Button>}
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </section>
       )}
 
+      {viewer && (
+        <ModelViewerDialog title={viewer.title} path={viewer.path} note={viewer.sample ? t('viewer.sampleNote') : undefined}
+          onClose={() => setViewer(null)} />
+      )}
 
       {leadTools && !!notChosen.length && (
         <div className="rounded-lg border border-accent/30 bg-accent-soft p-3">

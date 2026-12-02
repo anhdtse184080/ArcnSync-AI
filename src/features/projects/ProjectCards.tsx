@@ -65,12 +65,12 @@ function ProjectCard({ p, role, latest, gate, floors, large, lead, onWorkspace, 
   // a closed project never shows a check status: it has nothing left to act on
   const pending = !isClosed(p.status) && needsCheck(p) && (latest === undefined || versionUnknown(latest));
   const retryable = latest === 'error' || latest === 'checking';
-  // Designer: the card opens the workspace. Homeowner: the card opens the overview.
+  // Both roles: the card opens the project page; the workspace has its own button.
   // The title is a real link whose hit area covers the card (keyboard and screen-reader friendly); buttons sit above it.
   // before a concept is chosen the Lead's work is on the project page (a Member can't act there, so keeps the workspace)
   const conceptFirst = role === 'designer' && p.myProjectRole === 'LEAD' && !!gate;
   const conceptPage = `/${role}/projects/${p.id}#concept`;
-  const cardHref = role === 'designer' ? (conceptFirst ? conceptPage : workspace ? `/projects/${p.id}/workspace` : null) : `/homeowner/projects/${p.id}`;
+  const cardHref = role === 'designer' ? (conceptFirst ? conceptPage : `/designer/projects/${p.id}`) : `/homeowner/projects/${p.id}`;
   const a = p.apartment;
   // the most human fact first, so a 2-line clamp at 375px cuts the code, not the name
   const meta = role === 'designer'

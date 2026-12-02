@@ -866,6 +866,12 @@ export function fetchBlobUrl(path: string): Promise<string> {
   }
   return p;
 }
+/** One file behind auth as a Blob, not cached (a 3D preview disposes it on close). Errors stay ApiError. */
+export async function fetchApiBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  const res = await apiFetch(path, { signal });
+  if (!res.ok) throw buildApiError(res.status, await res.json().catch(() => null), 'Không tải được file');
+  return res.blob();
+}
 /** Free one blob URL made by fetchBlobUrl (a preview that unmounts). The next fetchBlobUrl(path) downloads again. */
 export function revokeBlobUrl(path: string) {
   const p = blobCache.get(path);

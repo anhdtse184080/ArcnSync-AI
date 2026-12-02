@@ -51,6 +51,14 @@ const STEP_OF: Partial<Record<Project['status'], number>> = { IN_DESIGN: 1, PROD
 
 /** "Show furniture" off: 3D gets this stable empty list, so the camera stays put. */
 const NO_ELEMENTS: DesignElement[] = [];
+/** The scene's items without the lights when they are hidden (same array when shown). */
+const noLights = new WeakMap<DesignElement[], DesignElement[]>(); // same input, same output: the 3D scene rebuilds on a new array
+const hideLights = (list: DesignElement[], show: boolean) => {
+  if (show) return list;
+  let out = noLights.get(list);
+  if (!out) noLights.set(list, (out = list.filter((e) => e.element_type !== 'LIGHTING')));
+  return out;
+};
 
 /** Lights and Ceiling: remembered for this browser tab, never stored with the version. */
 const SCENE_KEY = 'workspace.scene3d';
@@ -224,8 +232,9 @@ function PanelTabs({ items, value, onChange }: { items: { id: RightTab; label: s
         const on = it.id === value;
         return (
           <button key={it.id} role="tab" type="button" aria-selected={on} tabIndex={on ? 0 : -1} onClick={() => onChange(it.id)}
-            className={`inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-2 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-brand ${on ? 'border-brand text-brand' : 'border-transparent text-ink-2 hover:text-ink'}`}>
-            {it.label}
+            className={`inline-flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap border-b-2 px-1.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-brand ${on ? 'border-brand text-brand' : 'border-transparent text-ink-2 hover:text-ink'}`}>
+            {it.id === 'ai' && <Sparkles aria-hidden className="h-3.5 w-3.5 shrink-0" />}
+            <span className="truncate">{it.label}</span>
             <CountBadge n={it.badge} />
           </button>
         );
@@ -277,6 +286,8 @@ export function WorkspacePage() {
   const [floorId, setFloorId] = useState('');
   const [tab, setTab] = useState<'2d' | '3d'>('2d');
   const [showFurniture, setShowFurniture] = useState(true);
+  // lights can be hidden on their own (2D and 3D), e.g. to read a plan with many downlights; view only, nothing saved
+  const [showLights, setShowLights] = useState(true);
   const [uploading, setUploading] = useState(false);
   // Selection, comment popover, 3D hint and comment mode: all tied to one version and one floor.
   const [canvas, setCanvas] = useState<CanvasUi>(CLEAR_CANVAS);
@@ -584,7 +595,7 @@ export function WorkspacePage() {
   const floorCounts = openThreads.reduce<Record<string, number>>((m, x) => ({ ...m, [x.root.floor_id ?? '']: (m[x.root.floor_id ?? ''] ?? 0) + 1 }), {});
   const roomCounts = openThreads.reduce<Record<string, number>>((m, x) => { const k = threadRoom(x); return k ? { ...m, [k]: (m[k] ?? 0) + 1 } : m; }, {});
   const roomItems = room ? floorEls.filter((e) => elementRoom(rooms, e) === room.key) : floorEls;
-  const layers: Layers = { interior: true, furniture: showFurniture, wallItems: showFurniture, lights: showFurniture };
+  const layers: Layers = { interior: true, furniture: showFurniture, wallItems: showFurniture, lights: showFurniture && showLights };
 
   const pins: Pin[] = pinsToShow(threads, selComment)
     .filter((x) => threadFloor(x) === floorId)
@@ -1136,8 +1147,10 @@ export function WorkspacePage() {
   // the backend only suggests for furniture, decor and lighting with a category, and skips other items silently
   const aiRecommendable = (e: DesignElement) => !isAddedItem(e.id) && isRecommendable(e);
   const aiRoomsWithItems = new Set(elements.filter(aiRecommendable).flatMap((e) => (e.room_id ? [e.room_id] : [])));
-  const aiRooms = [...new Map(allRooms.flatMap((r) => (r.room_id && allow('editItem', r.room_id).ok
-    ? [[r.room_id, { id: r.room_id, name: r.name, disabled: !aiRoomsWithItems.has(r.room_id) }] as const] : []))).values()];
+  // grouped by floor in the dialog when the version has more than one floor (rooms on different floors share names)
+  const aiMultiFloor = (version?.floors.length ?? 0) > 1;
+  const aiRooms = [...new Map((version?.floors ?? []).flatMap((f) => f.scene_json.rooms.flatMap((r) => (r.room_id && allow('editItem', r.room_id).ok
+    ? [[r.room_id, { id: r.room_id, name: r.name, disabled: !aiRoomsWithItems.has(r.room_id), floor: aiMultiFloor ? f.name : undefined }] as const] : [])))).values()];
   const aiPickable = (e: DesignElement) => aiCreate && aiRecommendable(e) && allow('editItem', e.room_id).ok;
   // the room (or floor) on screen, plus Shift+click picks from elsewhere
   const aiScope = room ? roomItems : floorEls;
@@ -1203,7 +1216,7 @@ export function WorkspacePage() {
           {version && floor ? (
             <FloorRoomTree floors={version.floors} floorId={floorId} onFloor={changeFloor} rooms={rooms} roomKey={roomKey}
               onRoom={(k) => { pickRoom(k); setDrawer(null); }} floorCounts={floorCounts} roomCounts={roomCounts}
-              showFurniture={showFurniture} onShowFurniture={setShowFurniture} onCollapse={() => setLeftCollapsed(true)}
+              showFurniture={showFurniture} onShowFurniture={setShowFurniture} showLights={showLights} onShowLights={setShowLights} onCollapse={() => setLeftCollapsed(true)}
               roomMeta={viewer.role === 'designer' ? (r) => (!r.has_name && !r.room_id ? <span className="block truncate text-[11px] font-normal text-subtext">{t('team.unnamed')}</span> : null) : undefined}
               roomAction={viewer.role === 'designer' ? (r) => (r.room_id ? <>{aiRoomButton(r.room_id, r.name)}{ownerMenu(r.room_id, r.name)}</> : null) : undefined} />
           ) : <p className="p-4 text-sm text-subtext">{t('workspace.noVersions')}</p>}
@@ -1274,7 +1287,7 @@ export function WorkspacePage() {
                 ) : compareOn && compareTarget ? (
                   <ComparePanel planRef={planRef} role={viewer.role} fromId={compareTarget.id} toId={version.id} floorId={floorId} layers={layers} view={view2d} onViewChange={setView2d} />
                 ) : tab === '3d' ? (
-                  <LazyScene3D ref={sceneRef} floors={version.floors} elements={showFurniture ? (aiPreview ? withPatches(elements, aiPreview.patches) : elements) : NO_ELEMENTS}
+                  <LazyScene3D ref={sceneRef} floors={version.floors} elements={showFurniture ? hideLights(aiPreview ? withPatches(elements, aiPreview.patches) : elements, showLights) : NO_ELEMENTS}
                     floorId={floorId} selectedId={selEl} highlightIds={aiMarks} onPick={clickElement}
                     fileName={`${project.code} ${version.label}`} navMode={nav} lights={scene3d.lights} ceiling={scene3d.ceiling}
                     room={room ? { key: room.key, center: roomCenter()!, boundary: room.boundary } : null} dimmed={dimmed}
@@ -1437,7 +1450,7 @@ export function WorkspacePage() {
                     <AiComboPanel key={version.id} projectId={project.id} versionId={version.id} canCreate={aiCreate}
                       rooms={aiRooms} defaultRoomId={room?.room_id ?? null} items={aiItems} itemsWhere={room?.name ?? floor?.name ?? t('aiCombo.itemsAll')}
                       selectedId={selEl}
-                      roomName={(id) => allRooms.find((r) => r.room_id === id)?.name ?? t('aiCombo.roomFallback')}
+                      roomName={(id) => { const r = aiRooms.find((x) => x.id === id); const name = r?.name ?? allRooms.find((x) => x.room_id === id)?.name; return name ? (r?.floor ? `${r.floor} · ${name}` : name) : t('aiCombo.roomFallback'); }}
                       itemName={(id) => { const e = elements.find((x) => x.id === id); return e ? elementName(e, 'designer') : '—'; }}
                       onHover={setAiHover} onApply={applyAiOption}
                       start={aiStart} onStart={(s) => (s ? openAiCreate(s) : setAiStart(null))}

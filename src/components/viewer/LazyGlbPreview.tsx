@@ -2,6 +2,7 @@ import { Component, lazy, Suspense, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ErrorState, Skeleton } from '@/components/ui';
 import { t } from '@/i18n';
+import type { GlbPreviewProps } from './GlbPreviewCanvas';
 
 const load = () => lazy(() => import('./GlbPreviewCanvas').then((m) => ({ default: m.GlbPreviewCanvas })));
 /** three.js is ~700 kB: only download it when the user opens a 3D model preview. */
@@ -20,12 +21,12 @@ class LoadBoundary extends Component<{ onRetry: () => void; children: ReactNode 
   }
 }
 
-export function LazyGlbPreview({ assetId }: { assetId: string }) {
+export function LazyGlbPreview(props: GlbPreviewProps) {
   const [attempt, setAttempt] = useState(0);
   return (
     <LoadBoundary key={attempt} onRetry={() => { GlbPreviewCanvas = load(); setAttempt((n) => n + 1); }}>
       <Suspense fallback={<Skeleton className="h-[58vh] min-h-[320px] w-full rounded-xl bg-stage" />}>
-        <GlbPreviewCanvas assetId={assetId} />
+        <GlbPreviewCanvas {...props} />
       </Suspense>
     </LoadBoundary>
   );

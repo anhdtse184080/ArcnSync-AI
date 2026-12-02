@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { t } from '@/i18n';
 import { Z } from './zIndex';
@@ -33,7 +34,9 @@ export function Modal({ title, onClose, children, footer, size = 'sm' }: { title
     const releaseToasts = holdForDialog();
     return () => { window.removeEventListener('keydown', onKey); releaseToasts(); previous?.focus?.(); };
   }, []);
-  return (
+  // rendered on <body>: a dialog opened from a side panel (transformed or blurred ancestor) would otherwise be
+  // trapped inside that panel instead of covering the page
+  return createPortal(
     <div className={`modal-backdrop fixed inset-0 ${Z.modal} flex items-end justify-center bg-dark/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4`} onClick={onClose}>
       <div ref={box} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}
         className={`modal-panel flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl border border-line bg-surface shadow-float sm:rounded-2xl ${size === 'lg' ? 'sm:max-w-4xl' : size === 'md' ? 'sm:max-w-xl' : 'sm:max-w-md'}`}>
@@ -54,6 +57,7 @@ export function Modal({ title, onClose, children, footer, size = 'sm' }: { title
         <div className="overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

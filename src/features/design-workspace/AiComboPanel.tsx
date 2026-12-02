@@ -13,7 +13,14 @@ import type { ComboForm, ComboFormError, ComboItem, RecError } from '@/features/
 import { Thumb } from './ItemPanel';
 
 /** A room of the dialog's list; disabled when it has no item the AI suggests for. */
-export interface ComboRoom { id: string; name: string; disabled: boolean }
+export interface ComboRoom { id: string; name: string; disabled: boolean; /** Floor name, set only when the version has several floors. */ floor?: string }
+
+/** Rooms in list order, grouped by floor (one unnamed group when no floor is set). */
+function roomGroups(rooms: ComboRoom[]): [string, ComboRoom[]][] {
+  const groups = new Map<string, ComboRoom[]>();
+  for (const r of rooms) groups.set(r.floor ?? '', [...(groups.get(r.floor ?? '') ?? []), r]);
+  return [...groups];
+}
 
 /** Opens the create dialog: from the panel's button (nothing set), a room's button in the sidebar, or the Shift+click picks. */
 export interface ComboStart { roomId?: string; elementIds?: string[] }
@@ -423,7 +430,10 @@ function AiComboDialog({ versionId, rooms, defaultRoomId, items, itemsWhere, sel
               {(f) => (
                 <Select {...f} value={form.roomId} disabled={busy} onChange={(e) => patch({ roomId: e.target.value })}>
                   <option value="" disabled>{t('aiCombo.pickRoom')}</option>
-                  {rooms.map((r) => <option key={r.id} value={r.id} disabled={r.disabled}>{r.disabled ? t('aiCombo.roomNoItems', { room: r.name }) : r.name}</option>)}
+                  {roomGroups(rooms).map(([floor, list]) => {
+                    const options = list.map((r) => <option key={r.id} value={r.id} disabled={r.disabled}>{r.disabled ? t('aiCombo.roomNoItems', { room: r.name }) : r.name}</option>);
+                    return floor ? <optgroup key={floor} label={floor}>{options}</optgroup> : options;
+                  })}
                 </Select>
               )}
             </Field>

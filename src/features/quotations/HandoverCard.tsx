@@ -13,7 +13,7 @@ import { acceptOf, fileSize, HANDOVER_ASSET_TYPES, HANDOVER_REASON_MAX, handover
 import type { Handover, HandoverAsset, HandoverAssetType } from './handoverApi';
 import { ConfirmDialog } from './QuotationDialogs';
 import { canHomeownerDownload, canPreview, canSeeDxf, milestoneClear, submitHandoverBlock } from './handoverRules';
-import { LazyGlbPreview } from './LazyGlbPreview';
+import { LazyGlbPreview } from '@/components/viewer';
 
 type Dialog =
   | { kind: 'submit' }
@@ -321,7 +321,7 @@ export function HandoverCard({ project, role, projectRole, className = '', onCha
             <Button variant="primary" onClick={() => setDialog(null)}>{t('common.close')}</Button>
           </>}
         >
-          <LazyGlbPreview assetId={dialog.asset.id} />
+          <LazyGlbPreview modelKey={dialog.asset.id} load={(signal) => handoverApi.previewBlob(dialog.asset.id, signal)} />
         </Modal>
       )}
     </Card>
