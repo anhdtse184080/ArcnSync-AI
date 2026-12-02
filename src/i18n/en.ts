@@ -1174,6 +1174,7 @@ export const en = {
     collapse: 'Hide floors and rooms',
     expand: 'Show floors and rooms',
     showFurniture: 'Show furniture',
+    showLights: 'Show lights',
     panel: 'Details',
     tabRoom: 'Room',
     tabItem: 'Selected item',
@@ -1348,6 +1349,16 @@ export const en = {
     unidentified: 'Unidentified item',
     draft: { one: 'Draft: {n} item changed', other: 'Draft: {n} items changed' },
     discard: 'Discard',
+  },
+  /** Standalone .glb viewer (components/viewer). */
+  viewer: {
+    loading: 'Loading 3D model…',
+    resetView: 'Reset view',
+    controlsHint: 'Drag to orbit · Scroll to zoom · Right-drag to pan',
+    view3d: 'View in 3D',
+    view3dOf: 'View {name} in 3D',
+    sampleModel: 'View sample model',
+    sampleNote: 'No product is chosen for this item yet: this is the sample model of its category, not the real product.',
   },
   scene: {
     thisFloor: 'This floor',
@@ -1809,7 +1820,7 @@ export const en = {
   },
   /** AI product combos in the Products workspace (RENDER_3D), the right column's AI tab. */
   aiCombo: {
-    tab: 'AI suggestions',
+    tab: 'AI',
     title: 'AI product combos',
     suggest: 'AI combo',
     suggestLong: 'Suggest a product combo',

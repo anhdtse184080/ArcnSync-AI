@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ApiError, fetchBlobUrl } from '@/services/authService';
 import { t } from '@/i18n';
 import { designApi } from './designApi';
@@ -79,6 +80,48 @@ const MARK_BOX = 0xd97706;
 const own = (m: THREE.Object3D) => { m.userData.own = true; return m; };
 const box = (w: number, h: number, d: number, color: string | THREE.Color, opts: THREE.MeshStandardMaterialParameters = {}) =>
   own(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, ...opts })));
+
+/** Top of a cut wall, darker like the poché of a section drawing: reads the wall thickness and the corners at a glance. */
+const WALL_CAP = '#5a5d62';
+/** Slab edge between storeys and under the ground floor. */
+const SLAB_EDGE = '#a49d92';
+let woodTex: THREE.CanvasTexture | null = null;
+/** Light oak planks, drawn once (1 tile = 1.2 m x 1.2 m of floor). */
+function floorWood(): THREE.CanvasTexture {
+  if (woodTex) return woodTex;
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
+  const g = cv.getContext('2d')!;
+  const rows = 8, h = 512 / rows;
+  for (let r = 0; r < rows; r++) {
+    let x = -((r * 173) % 300);
+    while (x < 512) {
+      const len = 220 + ((r * 97 + Math.floor(x)) % 160);
+      const shade = 196 + ((r * 31 + Math.floor(x / 7)) % 22);
+      g.fillStyle = `rgb(${shade + 10},${shade - 18},${shade - 58})`;
+      g.fillRect(x, r * h, len, h);
+      g.strokeStyle = 'rgba(90,60,30,0.10)'; g.lineWidth = 1;
+      for (let k = 0; k < 6; k++) { g.beginPath(); const y = r * h + 6 + k * (h - 12) / 5; g.moveTo(x, y); g.bezierCurveTo(x + len / 3, y + 3, x + 2 * len / 3, y - 3, x + len, y); g.stroke(); }
+      g.fillStyle = 'rgba(70,45,20,0.35)'; g.fillRect(x, r * h, 2, h);
+      x += len;
+    }
+    g.fillStyle = 'rgba(70,45,20,0.30)'; g.fillRect(0, r * h, 512, 2);
+  }
+  woodTex = new THREE.CanvasTexture(cv);
+  woodTex.colorSpace = THREE.SRGBColorSpace;
+  woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
+  return woodTex;
+}
+/** Floor slab: wood planks on top, plain edge on the sides (BoxGeometry face order: +x, -x, +y, -y, +z, -z). */
+function slabBox(w: number, h: number, d: number) {
+  const top = floorWood().clone();
+  top.repeat.set(w / 1.2, d / 1.2);
+  top.needsUpdate = true;
+  const edge = new THREE.MeshStandardMaterial({ color: SLAB_EDGE, roughness: 0.9 });
+  const wood = new THREE.MeshStandardMaterial({ map: top, roughness: 0.6 });
+  const m = own(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [edge, edge, wood, edge, edge, edge])) as THREE.Mesh;
+  m.receiveShadow = true;
+  return m;
+}
 
 function disposeOwn(root: THREE.Object3D) {
   root.traverse((o) => {
@@ -178,8 +221,6 @@ function cutSegment([a, b]: [Pt, Pt], openings: Opening[]) {
 type SceneWalls = VersionFloor['scene_json']['walls'];
 
 const EYE_HEIGHT = 1.6;
-/** Floor surface; the slab between storeys uses the same colour. */
-const SLAB = '#c9b79c';
 
 /** Height of one storey in metres: floor_height_mm, or the walls when it is missing. */
 const storey = (f: VersionFloor) => (f.floor_height_mm > 0 ? f.floor_height_mm / 1000 : f.scene_json.wall_height);
@@ -208,8 +249,14 @@ function wallBounds(f: VersionFloor) {
   return { w: maxX - minX, d: maxY - minY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
 }
 
+/** Reflections for metal parts of product models (set while a scene is mounted). Only metal gets it, so walls and
+ * floors keep their usual brightness; without it gold, chrome or brass has nothing to reflect and renders near black. */
+let metalEnv: THREE.Texture | null = null;
 const castsShadow = (o: THREE.Object3D) => {
   if (!(o instanceof THREE.Mesh)) return;
+  for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+    if (m instanceof THREE.MeshStandardMaterial && m.metalness > 0.3 && metalEnv && m.envMap !== metalEnv) { m.envMap = metalEnv; m.needsUpdate = true; }
+  }
   o.castShadow = !(o.material as THREE.Material).transparent;
   o.receiveShadow = true;
 };
@@ -291,10 +338,15 @@ function loadModel(models: Ctx['models'], e: DesignElement, report: (id: string,
 function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models'], alive: () => boolean, report: (id: string, issue: ModelIssue) => void, storeySlab?: number) {
   const g = new THREE.Group();
   const s = f.scene_json;
-  const wallMat = new THREE.MeshStandardMaterial({ color: WALL });
+  const wallMat = new THREE.MeshStandardMaterial({ color: WALL, roughness: 0.92 });
+  const capMat = new THREE.MeshStandardMaterial({ color: WALL_CAP, roughness: 0.9 });
   const H = s.wall_height;
   const wallBox = (w: number, h: number, d: number, [x, y]: Pt, y0: number, rot: number) => {
-    const m = box(w, h, d, WALL);
+    // lintels and sills: wall sides, dark top only where it is the top of the wall
+    const top = y0 + h >= H - 1e-3 ? capMat.clone() : wallMat.clone();
+    const side = wallMat.clone();
+    const m = own(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [side, side, top, side, side, side])) as THREE.Mesh;
+    m.castShadow = m.receiveShadow = true;
     m.position.set(x, y0 + h / 2, -y);
     m.rotation.y = rot;
     g.add(m);
@@ -305,7 +357,10 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
     w.holes.forEach((h) => shape.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y)))));
     const geo = new THREE.ExtrudeGeometry(shape, { depth: H, bevelEnabled: false });
     geo.rotateX(-Math.PI / 2);
-    g.add(own(new THREE.Mesh(geo, wallMat)));
+    // ExtrudeGeometry groups: 0 = the two caps (top and bottom after rotateX), 1 = the sides
+    const wall = own(new THREE.Mesh(geo, [capMat, wallMat])) as THREE.Mesh;
+    wall.castShadow = wall.receiveShadow = true;
+    g.add(wall);
   }
   s.wall_segments.forEach((seg, si) => {
     for (const [a, b] of cutSegment(seg, s.openings.filter((o) => o.wall_kind === 'segment' && o.wall_index === si))) {
@@ -328,13 +383,13 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
   }
   const fb = storeySlab != null ? wallBounds(f) : null;
   if (fb && storeySlab != null) {
-    const slab = box(fb.w, storeySlab, fb.d, SLAB);
+    const slab = slabBox(fb.w, storeySlab, fb.d);
     slab.position.set(fb.cx, -storeySlab / 2, -fb.cy);
     g.add(slab);
   } else {
     const bb = new THREE.Box3().setFromObject(g);
     const size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
-    const slab = box(size.x + 1, 0.05, size.z + 1, SLAB);
+    const slab = slabBox(size.x + 0.1, 0.05, size.z + 0.1);
     slab.position.set(c.x, -0.025, c.z);
     g.add(slab);
   }
@@ -457,11 +512,21 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(STAGE_BG);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+    metalEnv = envMap;
     const hemi = new THREE.HemisphereLight(0xffffff, 0x777777, 1.6);
     scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffffff, 1.3);
     sun.position.set(6, 14, 8);
+    // soft daylight shadows from walls and furniture; the frustum is fitted to the house when it is built
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.02;
     scene.add(sun);
+    scene.add(sun.target);
     const content = new THREE.Group();
     scene.add(content);
     const ceilingGroup = new THREE.Group();
@@ -522,6 +587,8 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
       ctx.current?.models.forEach((p) => p.then((g) => g.scene.traverse((o) => {
         if (o instanceof THREE.Mesh) { o.geometry.dispose(); (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose()); }
       })).catch(() => undefined));
+      if (metalEnv === envMap) metalEnv = null;
+      envMap.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       el.removeChild(renderer.domElement);
@@ -565,6 +632,16 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
         below = f;
       }
     } else if (cur) add(cur, 0);
+    // aim the sun at the house and size its shadow box to it
+    if (c.content.children.length) {
+      const bb = new THREE.Box3().setFromObject(c.content);
+      const mid = bb.getCenter(new THREE.Vector3()), r = bb.getSize(new THREE.Vector3()).length() / 2 + 1;
+      c.sun.target.position.copy(mid);
+      c.sun.position.copy(mid).add(new THREE.Vector3(0.45, 1, 0.6).normalize().multiplyScalar(r * 2));
+      const sc = c.sun.shadow.camera;
+      sc.left = sc.bottom = -r; sc.right = sc.top = r; sc.near = 0.1; sc.far = r * 4;
+      sc.updateProjectionMatrix();
+    }
     // frame once per floor or once for the whole house; cutting floors away keeps the camera
     const fit = allFloors ? 'all' : cur?.id ?? '';
     if (c.content.children.length && fitKey.current !== fit) { homeView(); fitKey.current = fit; }

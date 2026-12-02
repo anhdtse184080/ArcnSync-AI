@@ -78,14 +78,15 @@ export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, e
 
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-surface">
-      {/* table from 640px */}
-      <table className="hidden w-full text-left text-sm sm:table">
+      {/* table from 640px; scrolls sideways instead of cutting off the last column when the columns are wider than the page */}
+      <div className="hidden overflow-x-auto sm:block">
+      <table className="w-full text-left text-sm">
         <thead className="border-b border-line bg-sand-50/70 text-[13px] text-slate-500">
           <tr>
             {columns.map((c) => {
               const active = sort?.key === c.key;
               return (
-                <th key={c.key} scope="col" aria-sort={active ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={`px-4 py-2.5 font-medium ${c.className ?? ''}`}>
+                <th key={c.key} scope="col" aria-sort={active ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={`px-3 py-2.5 font-medium first:pl-4 last:pr-4 ${c.className ?? ''}`}>
                   {c.sort ? (
                     <button type="button" onClick={() => toggle(c.key)} aria-label={t('common.sortBy', { col: c.header })} className="inline-flex items-center gap-1 hover:text-ink">
                       {c.header}
@@ -100,11 +101,12 @@ export function DataTable<T>({ columns, rows, rowKey, loading, error, onRetry, e
         <tbody className="divide-y divide-slate-100">
           {visible.map((row) => (
             <tr key={rowKey(row)} onClick={onRowClick ? () => onRowClick(row) : undefined} className={`group transition-colors hover:bg-sand-50 ${clickable}`}>
-              {columns.map((c) => <td key={c.key} className={`px-4 py-3 align-middle ${c.className ?? ''}`}>{c.cell(row)}</td>)}
+              {columns.map((c) => <td key={c.key} className={`px-3 py-3 align-middle first:pl-4 last:pr-4 ${c.className ?? ''}`}>{c.cell(row)}</td>)}
             </tr>
           ))}
         </tbody>
       </table>
+      </div>
 
       {/* stacked cards below 640px */}
       <ul className="divide-y divide-slate-100 sm:hidden">

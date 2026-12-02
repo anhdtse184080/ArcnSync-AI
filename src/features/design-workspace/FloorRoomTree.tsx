@@ -19,6 +19,8 @@ interface Props {
   roomCounts: Record<string, number>;
   showFurniture: boolean;
   onShowFurniture: (v: boolean) => void;
+  showLights: boolean;
+  onShowLights: (v: boolean) => void;
   onCollapse?: () => void;
   /** Extra line under a room name. */
   roomMeta?: (room: RoomInfo) => ReactNode;
@@ -32,7 +34,7 @@ const row = (on: boolean) => `relative flex min-w-0 flex-1 items-center gap-2 ro
   : 'text-ink-2 hover:bg-muted hover:text-ink'}`;
 
 /** Floors → Rooms. Clicking a room zooms the 2D/3D view to it; clicking it again clears the selection. */
-export function FloorRoomTree({ floors, floorId, onFloor, rooms, roomKey, onRoom, floorCounts, roomCounts, showFurniture, onShowFurniture, onCollapse, roomMeta, roomAction }: Props) {
+export function FloorRoomTree({ floors, floorId, onFloor, rooms, roomKey, onRoom, floorCounts, roomCounts, showFurniture, onShowFurniture, showLights, onShowLights, onCollapse, roomMeta, roomAction }: Props) {
   const sorted = [...floors].sort((a, b) => a.level - b.level);
   const multi = sorted.length > 1;
 
@@ -95,6 +97,9 @@ export function FloorRoomTree({ floors, floorId, onFloor, rooms, roomKey, onRoom
       <div className="shrink-0 border-t border-line p-3">
         <Switch checked={showFurniture} onChange={onShowFurniture} className="justify-between gap-3 text-[13px] text-ink-2">
           {t('ws.showFurniture')}
+        </Switch>
+        <Switch checked={showLights && showFurniture} onChange={(v) => { onShowLights(v); if (v) onShowFurniture(true); }} className="mt-2 justify-between gap-3 text-[13px] text-ink-2">
+          {t('ws.showLights')}
         </Switch>
       </div>
     </div>

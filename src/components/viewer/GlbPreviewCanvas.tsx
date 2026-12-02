@@ -6,7 +6,6 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Button, ErrorState } from '@/components/ui';
 import { errorText, t } from '@/i18n';
 import { STAGE_BG } from '@/features/design-workspace/view';
-import { handoverApi } from './handoverApi';
 
 function disposeObject(root: THREE.Object3D) {
   root.traverse((obj) => {
@@ -45,12 +44,23 @@ function frameModel(root: THREE.Object3D, camera: THREE.PerspectiveCamera, contr
   controls.update();
 }
 
+/** Loads one .glb as a Blob (an authenticated API route or a static file); aborted when the preview closes. */
+export type GlbLoader = (signal: AbortSignal) => Promise<Blob>;
+
+export interface GlbPreviewProps {
+  /** Identifies the model: a new key reloads it, a new `load` function with the same key does not. */
+  modelKey: string;
+  load: GlbLoader;
+}
+
 /**
- * Standalone Three.js GLB previewer for handover 3D models.
- * Fetches the .glb via the authenticated preview route into an object URL, loads it with GLTFLoader,
+ * Standalone Three.js GLB previewer (handover models, product models).
+ * Loads the .glb through `load` into an object URL, loads it with GLTFLoader,
  * revokes the object URL once loaded/unmounted, and disposes WebGL resources on unmount.
  */
-export function GlbPreviewCanvas({ assetId }: { assetId: string }) {
+export function GlbPreviewCanvas({ modelKey, load }: GlbPreviewProps) {
+  const loadRef = useRef(load);
+  useEffect(() => { loadRef.current = load; }, [load]);
   const mountRef = useRef<HTMLDivElement>(null);
   const resetRef = useRef<(() => void) | null>(null);
   const [loading, setLoading] = useState(true);
@@ -111,7 +121,7 @@ export function GlbPreviewCanvas({ assetId }: { assetId: string }) {
 
     void (async () => {
       try {
-        const blob = await handoverApi.previewBlob(assetId, ac.signal);
+        const blob = await loadRef.current(ac.signal);
         if (!alive) return;
         objectUrl = URL.createObjectURL(blob);
         const gltf = await new GLTFLoader().loadAsync(objectUrl);
@@ -146,7 +156,7 @@ export function GlbPreviewCanvas({ assetId }: { assetId: string }) {
       renderer.forceContextLoss();
       if (renderer.domElement.parentNode === el) el.removeChild(renderer.domElement);
     };
-  }, [assetId, attempt]);
+  }, [modelKey, attempt]);
 
   return (
     <div className="space-y-2">
@@ -155,7 +165,7 @@ export function GlbPreviewCanvas({ assetId }: { assetId: string }) {
         {loading && !error && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-stage/85 text-sm text-slate-600">
             <span aria-hidden className="h-5 w-5 animate-spin rounded-full border-2 border-brand border-r-transparent" />
-            <span>{t('handover.loadingModel')}</span>
+            <span>{t('viewer.loading')}</span>
           </div>
         )}
         {error && (
@@ -169,12 +179,12 @@ export function GlbPreviewCanvas({ assetId }: { assetId: string }) {
           <div className="absolute right-3 top-3">
             <Button size="sm" onClick={() => resetRef.current?.()}>
               <RotateCcw aria-hidden className="h-3.5 w-3.5" />
-              {t('handover.resetView')}
+              {t('viewer.resetView')}
             </Button>
           </div>
         )}
       </div>
-      <p className="text-xs text-slate-500">{t('handover.modelControlsHint')}</p>
+      <p className="text-xs text-slate-500">{t('viewer.controlsHint')}</p>
     </div>
   );
 }
