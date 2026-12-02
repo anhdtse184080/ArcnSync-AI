@@ -108,8 +108,10 @@ export const VerifyOtpPage: React.FC = () => {
           We sent an OTP code to <span className="font-bold text-ink">{email || 'your email'}</span>.
           Enter it below to activate your account.
         </p>
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        <form data-testid="verify-otp-form" onSubmit={handleSubmit} className="space-y-3.5">
           <input
+            id="verify-otp"
+            name="otp"
             type="text"
             inputMode="numeric"
             maxLength={6}
@@ -125,6 +127,7 @@ export const VerifyOtpPage: React.FC = () => {
               </span>
             ) : (
               <button
+                data-testid="resend-otp"
                 type="button"
                 onClick={() => void handleResend()}
                 disabled={resending}

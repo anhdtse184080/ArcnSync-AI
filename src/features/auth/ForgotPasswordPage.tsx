@@ -59,10 +59,12 @@ export const ForgotPasswordPage: React.FC = () => {
           Enter your account email and we will send you an OTP code to reset your password.
         </p>
 
-        <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
+        <form data-testid="forgot-password-form" onSubmit={handleSubmit} noValidate className="space-y-3.5">
           <div>
             <label className="block text-xs font-bold text-ink mb-1.5 uppercase tracking-wide">Email</label>
             <input
+              id="forgot-email"
+              name="email"
               type="email"
               placeholder="you@example.com"
               value={email}
