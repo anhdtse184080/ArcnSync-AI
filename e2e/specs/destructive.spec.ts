@@ -200,7 +200,7 @@ test.describe('Irreversible design and quotation path @destructive', () => {
     ]));
   });
 
-  test('Designer saves active product choices for all three RENDER_3D elements', async () => {
+  test('Designer saves active product choices for all three RENDER_3D elements @api-only', async () => {
     const before = await getProjectAndVersions(designer.accessToken);
     const renderVersions = before?.versions.filter((version) => version.versionType === 'RENDER_3D') ?? [];
     const current = latestVersion(renderVersions);

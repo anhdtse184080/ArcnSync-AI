@@ -72,7 +72,7 @@ test.describe('Project AI chat', () => {
     await expect(chat.errorAlert()).toHaveCount(0);
   });
 
-  test('Supplier cannot create an AI conversation for the project', async ({ request }) => {
+  test('Supplier cannot create an AI conversation for the project @api-only', async ({ request }) => {
     const response = await request.post(new URL(`/projects/${PROJECT_ID}/ai-conversations`, env.apiURL).toString(), {
       headers: { Authorization: `Bearer ${supplier.accessToken}` },
     });

@@ -71,7 +71,7 @@ test.describe('Contract and payment read-only flows', () => {
     await expect(payments.projectContractEmptyState()).toBeVisible();
   });
 
-  test('Forbidden roles cannot read payment transactions or create a milestone payment', async ({ request }) => {
+  test('Forbidden roles cannot read payment transactions or create a milestone payment @api-only', async ({ request }) => {
     const supplierResponse = await request.get(new URL('/payment-transactions', env.apiURL).toString(), {
       headers: { Authorization: `Bearer ${supplier.accessToken}` },
     });
@@ -83,7 +83,7 @@ test.describe('Contract and payment read-only flows', () => {
     expect([401, 403]).toContain(designerResponse.status());
   });
 
-  test('Staff creates a contract after survey confirmation @destructive', async () => {
+  test('Staff creates a contract after survey confirmation @destructive @api-only', async () => {
     test.skip(true, 'Cần project DRAFT có căn hộ; hiện bị chặn bởi bug khảo sát 500 (bedroom_count).');
   });
 });

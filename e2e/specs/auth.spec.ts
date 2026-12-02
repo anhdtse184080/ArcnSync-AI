@@ -36,7 +36,7 @@ test('wrong password shows the login error', async ({ page }) => {
   const account = credentials('staff');
   const auth = new AuthPage(page);
   await auth.login(account.email, `${account.password}-wrong`);
-  await expect(page.getByRole('alert')).toContainText("We couldn't log you in");
+  await expect(page.getByTestId('login-form').locator('p[role="alert"]')).toContainText("We couldn't log you in");
   await expect(page).toHaveURL(/\/login$/);
 });
 
@@ -76,7 +76,7 @@ test('BE password validation is displayed when FE accepts a 6-character password
   const response = page.waitForResponse((item) => item.url().endsWith('/auth/register'));
   await page.getByRole('button', { name: 'Create Account' }).click();
   expect((await response).status()).toBe(400);
-  await expect(page.getByRole('alert').first()).toBeVisible();
+  await expect(page.locator('form p[role="alert"]').first()).toBeVisible();
 });
 
 test('FE phone validation rejects an international number accepted by BE @known-bug', async ({ page }) => {
@@ -112,7 +112,7 @@ test('signup, wrong OTP and email OTP activation', async ({ page }) => {
   const otp = await waitForOtp(alias, sentAt);
   await page.locator('#verify-otp').fill('000000');
   await page.getByRole('button', { name: 'Verify' }).click();
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByTestId('verify-otp-form').locator('p[role="alert"]')).toBeVisible();
   await page.locator('#verify-otp').fill(otp);
   await page.getByRole('button', { name: 'Verify' }).click();
   await expect(page).toHaveURL(/\/login$/, { timeout: 10_000 });

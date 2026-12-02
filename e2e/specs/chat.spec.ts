@@ -66,7 +66,7 @@ test.describe('Chat messaging and video call smoke', () => {
     await customerContext?.close();
   });
 
-  test('Customer has chat contacts; staff opens conversation, sends API message, and customer reads it', async () => {
+  test('Customer has chat contacts; staff opens conversation, sends API message, and customer reads it @api-only', async () => {
     const contacts = await apiGet('/chat-contacts?page=1&limit=100', customer.accessToken);
     expect(contacts.status).toBe(200);
     const contactsBody = await contacts.json() as { items?: unknown[] };

@@ -73,7 +73,7 @@ test.describe('Design workspace seeded version', () => {
     await staffContext?.close();
   });
 
-  test('API returns the seeded LAYOUT_2D version', async () => {
+  test('API returns the seeded LAYOUT_2D version @api-only', async () => {
     const response = await apiGet(`/projects/${PROJECT_ID}/design-versions?versionType=LAYOUT_2D`, designer.accessToken);
     expect(response.status).toBe(200);
     const payload = await response.json() as { items: Array<{ id: string; versionType: string }> };
@@ -90,22 +90,22 @@ test.describe('Design workspace seeded version', () => {
     await expect(versions).toContainText(/v1.*approved/i);
   });
 
-  test('Designer comment request on the locked RENDER_3D version is rejected', async () => {
+  test('Designer comment request on the locked RENDER_3D version is rejected @api-only', async () => {
     await expectLockedCommentRejection(designer.accessToken, 'designer');
   });
 
-  test('Customer comment request on the locked RENDER_3D version is rejected', async () => {
+  test('Customer comment request on the locked RENDER_3D version is rejected @api-only', async () => {
     await expectLockedCommentRejection(customer.accessToken, 'customer');
   });
 
-  test('Existing layout comments remain readable and resolved', async () => {
+  test('Existing layout comments remain readable and resolved @api-only', async () => {
     const response = await apiGet(`/design-versions/${VERSION_ID}/comments`, designer.accessToken);
     expect(response.status).toBe(200);
     const raw = await response.json() as unknown;
     expect(JSON.stringify(raw)).not.toContain('"status":"OPEN"');
   });
 
-  test('Invalid DXF uploads return validation errors without adding versions', async ({ request }) => {
+  test('Invalid DXF uploads return validation errors without adding versions @api-only', async ({ request }) => {
     const projectResponse = await apiGet(`/projects/${PROJECT_ID}`, designer.accessToken);
     expect(projectResponse.status).toBe(200);
     const project = await projectResponse.json() as { status: string };
@@ -141,7 +141,7 @@ test.describe('Design workspace seeded version', () => {
     expect(after.items).toHaveLength(originalCount);
   });
 
-  test('API returns three elements and the expected product-option counts', async () => {
+  test('API returns three elements and the expected product-option counts @api-only', async () => {
     const response = await apiGet(`/design-versions/${VERSION_ID}`, designer.accessToken);
     expect(response.status).toBe(200);
     const payload = await response.json() as { elements: Array<{ id: string; blockName: string }> };
@@ -163,7 +163,7 @@ test.describe('Design workspace seeded version', () => {
     await expect(customerPage.getByText(/^accepted$/i).first()).toBeVisible();
   });
 
-  test('Forbidden roles receive 401 or 403 for design and quotation actions', async ({ request }) => {
+  test('Forbidden roles receive 401 or 403 for design and quotation actions @api-only', async ({ request }) => {
     const sample = await readFile(new URL('../test-data/sample.dxf', import.meta.url));
     const upload = await request.post(new URL(`/projects/${PROJECT_ID}/design-versions`, env.apiURL).toString(), {
       headers: { Authorization: `Bearer ${supplier.accessToken}` },
