@@ -231,13 +231,15 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
       </p>
 
       {/* Form */}
-      <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
+      <form data-testid="signup-form" onSubmit={handleSubmit} noValidate className="space-y-3.5">
         <div>
           <label className="block text-xs font-bold text-ink mb-1.5 uppercase tracking-wide">
             Full name
           </label>
 
           <input
+            id="signup-full-name"
+            name="fullName"
             type="text"
             placeholder="Nguyen Van A"
             value={fullName}
@@ -258,6 +260,8 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
             </label>
 
             <input
+            id="signup-email"
+            name="email"
               type="email"
               placeholder="you@example.com"
               value={email}
@@ -277,6 +281,8 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
             </label>
 
             <input
+            id="signup-phone"
+            name="phone"
               type="tel"
               placeholder="+84 9xx xxx xxx"
               value={phone}
@@ -299,6 +305,8 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
             </label>
 
             <PasswordInput
+              id="signup-password"
+              name="password"
               placeholder="Create a password"
               value={password}
               onChange={(e) => {
@@ -317,6 +325,8 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
             </label>
 
             <PasswordInput
+              id="signup-confirm-password"
+              name="confirmPassword"
               placeholder="Re-enter password"
               value={confirmPassword}
               onChange={(e) => {
@@ -334,6 +344,8 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
         <div className="pt-1">
           <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-ink">
             <input
+              id="signup-terms"
+              name="terms"
               type="checkbox"
               checked={agreeTerms}
               onChange={(e) => {

@@ -24,5 +24,9 @@ dist-ssr
 *.sw?
 
 .env
+e2e/.env.e2e
+e2e/.auth/
+playwright-report/
+test-results/
 .claude
 docs

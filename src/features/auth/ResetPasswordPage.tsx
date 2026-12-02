@@ -91,10 +91,12 @@ export const ResetPasswordPage: React.FC = () => {
           your new password.
         </p>
 
-        <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
+        <form data-testid="reset-password-form" onSubmit={handleSubmit} noValidate className="space-y-3.5">
           <div>
             <label className="block text-xs font-bold text-ink mb-1.5 uppercase tracking-wide">OTP code</label>
             <input
+              id="reset-otp"
+              name="otp"
               type="text"
               inputMode="numeric"
               maxLength={6}
@@ -114,6 +116,8 @@ export const ResetPasswordPage: React.FC = () => {
               New password
             </label>
             <PasswordInput
+              id="reset-new-password"
+              name="newPassword"
               placeholder="At least 8 characters"
               value={newPassword}
               onChange={(e) => {
@@ -130,6 +134,8 @@ export const ResetPasswordPage: React.FC = () => {
               Confirm new password
             </label>
             <PasswordInput
+              id="reset-confirm-password"
+              name="confirmPassword"
               placeholder="Re-enter new password"
               value={confirmPassword}
               onChange={(e) => {

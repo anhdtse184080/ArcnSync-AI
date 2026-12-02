@@ -117,7 +117,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSignUpClick }) => {
       </p>
 
       {/* Form */}
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form data-testid="login-form" onSubmit={handleSubmit} noValidate className="space-y-4">
         {/* Email Input */}
         <div>
           <label
@@ -170,6 +170,8 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSignUpClick }) => {
           </label>
 
           <PasswordInput
+            id="login-password"
+            name="password"
             placeholder="Enter your password"
             value={password}
             onChange={(e) => {
@@ -198,6 +200,8 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSignUpClick }) => {
         <div className="flex items-center justify-between pt-1">
           <label className="flex items-center gap-2 cursor-pointer text-sm font-medium text-ink">
             <input
+              id="login-remember-me"
+              name="rememberMe"
               type="checkbox"
               checked={rememberMe}
               disabled={loading}
