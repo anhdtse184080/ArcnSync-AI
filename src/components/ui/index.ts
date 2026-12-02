@@ -17,5 +17,6 @@ export { Avatar } from './Avatar';
 export { avatarLabels, avatarTone, initials, roleBadgeClass, roleLabel, statusInfo } from './status';
 export type { StatusKind, Tone } from './status';
 export { AppShell } from './AppShell';
+export { AuthImage } from './AuthImage';
 export { Z } from './zIndex';
 export { useFocusTrap } from './useFocusTrap';

@@ -1,11 +1,25 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Box, ChevronLeft, ChevronRight, Plus, Search, RefreshCw, Pencil, X } from 'lucide-react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { AuthImage } from '@/components/ui';
 import { errorText, formatMoney, t } from '@/i18n';
 import { catalogService, productStockLabel, type CatalogCategory, type CatalogProduct, type ProductStatus, type StockStatus } from '@/services/catalogService';
 import { SupplierBadge, SupplierButton, SupplierCard, SupplierPageFrame } from './SupplierPageFrame';
 
 const PAGE_SIZE = 20;
+
+/**
+ * "View in 3D" (only with a model) and "Edit". They sit inside a clickable row / stretched link:
+ * stopPropagation keeps the row click from firing too, and z-10 lifts them above the link's ::after.
+ */
+function RowActions({ product, onView3d, onEdit }: { product: CatalogProduct; onView3d: (p: CatalogProduct) => void; onEdit: (p: CatalogProduct) => void }) {
+  const button = 'relative z-10 shrink-0 rounded-lg p-1.5 text-brand-text hover:bg-sand-100';
+  return <div className="flex items-center justify-end gap-0.5">
+    {/* Until the shared 3D viewer lands, "View in 3D" opens the detail page. */}
+    {product.model3dUrl && <button type="button" title={t('supplier.actions.viewIn3d')} aria-label={t('supplier.actions.viewIn3dFor', { name: product.name })} onClick={(event) => { event.stopPropagation(); onView3d(product); }} className={button}><Box size={15} /></button>}
+    <button type="button" title={t('supplier.actions.edit')} aria-label={t('supplier.edit', { name: product.name })} onClick={(event) => { event.stopPropagation(); onEdit(product); }} className={button}><Pencil size={15} /></button>
+  </div>;
+}
 
 export const SupplierCatalog: React.FC = () => {
   const navigate = useNavigate();
@@ -50,6 +64,8 @@ export const SupplierCatalog: React.FC = () => {
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const hasFilters = !!query || !!categoryId || !!status || !!stockStatus;
   const stockTone = (value: StockStatus) => value === 'IN_STOCK' ? 'green' : value === 'PRE_ORDER' ? 'amber' : 'red';
+  const openDetail = (product: CatalogProduct) => navigate(`/supplier-products/${product.id}`);
+  const openEdit = (product: CatalogProduct) => navigate(`/supplier-products/${product.id}/edit`);
 
   return <SupplierPageFrame title={t('supplier.title')} description={t('supplier.description')} action={<SupplierButton onClick={() => navigate('/supplier-products/new')}><Plus size={16} /> {t('supplier.add')}</SupplierButton>}>
     {error && <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}<SupplierButton secondary onClick={() => void load()}><RefreshCw size={15} /> {t('common.retry')}</SupplierButton></div>}
@@ -70,19 +86,25 @@ export const SupplierCatalog: React.FC = () => {
         : <>
           <div className="hidden overflow-hidden rounded-xl border border-line md:block">
             <table className="w-full table-fixed text-left text-sm">
-              <colgroup><col className="w-[30%]" /><col className="w-[15%]" /><col className="w-[16%]" /><col className="w-[15%]" /><col className="w-[12%]" /><col className="w-[12%]" /></colgroup>
-              <thead className="bg-sand-50 text-xs uppercase text-subtext"><tr><th className="px-3 py-3">{t('supplier.col.product')}</th><th className="px-3 py-3">{t('supplier.col.sku')}</th><th className="px-3 py-3">{t('supplier.col.category')}</th><th className="px-3 py-3">{t('supplier.col.price')}</th><th className="px-3 py-3">{t('supplier.col.stock')}</th><th className="px-3 py-3">{t('supplier.col.status')}</th></tr></thead>
-              <tbody className="divide-y divide-slate-100">{products.map((product) => <tr key={product.id} className="hover:bg-sand-50">
-                <td className="px-3 py-3"><button type="button" onClick={() => navigate(`/supplier-products/${product.id}`)} className="block max-w-full truncate text-left font-semibold text-ink hover:text-brand-text">{product.name}</button><span className="mt-1 block truncate font-mono text-[11px] text-slate-500">{product.blockCode}</span></td>
+              <colgroup><col className="w-[29%]" /><col className="w-[13%]" /><col className="w-[15%]" /><col className="w-[13%]" /><col className="w-[12%]" /><col className="w-[11%]" /><col className="w-[72px]" /></colgroup>
+              <thead className="bg-sand-50 text-xs uppercase text-subtext"><tr><th className="px-3 py-3">{t('supplier.col.product')}</th><th className="px-3 py-3">{t('supplier.col.sku')}</th><th className="px-3 py-3">{t('supplier.col.category')}</th><th className="px-3 py-3">{t('supplier.col.price')}</th><th className="px-3 py-3">{t('supplier.col.stock')}</th><th className="px-3 py-3">{t('supplier.col.status')}</th><th className="px-2 py-3"><span className="sr-only">{t('supplier.col.actions')}</span></th></tr></thead>
+              {/* The whole row opens the detail page; the name stays a button for keyboard users, so the row gets no tabIndex. */}
+              <tbody className="divide-y divide-slate-100">{products.map((product) => <tr key={product.id} onClick={() => openDetail(product)} className="cursor-pointer transition-colors hover:bg-sand-50">
+                <td className="px-3 py-3"><div className="flex min-w-0 items-center gap-3">
+                  <AuthImage path={product.thumbnailUrl} className="h-11 w-11 shrink-0 rounded-lg bg-sand-50 object-cover" fallback={<span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-sand-50 text-slate-400"><Box size={18} /></span>} />
+                  <div className="min-w-0"><button type="button" onClick={(event) => { event.stopPropagation(); openDetail(product); }} className="block max-w-full truncate text-left font-semibold text-ink hover:text-brand-text">{product.name}</button><span className="mt-1 block truncate font-mono text-[11px] text-slate-500">{product.blockCode}</span></div>
+                </div></td>
                 <td className="px-3 py-3"><span className="block truncate text-slate-600">{product.sku}</span></td><td className="px-3 py-3"><span className="block truncate text-slate-600">{product.category?.name ?? '—'}</span></td>
                 <td className="px-3 py-3 tabular-nums">{formatMoney(product.price)}</td><td className="px-3 py-3"><SupplierBadge tone={stockTone(product.stockStatus)}>{productStockLabel(product.stockStatus)}</SupplierBadge></td>
-                <td className="px-3 py-3"><div className="flex items-center justify-between gap-2"><SupplierBadge tone={product.status === 'ACTIVE' ? 'green' : 'gray'}>{product.status === 'ACTIVE' ? t('supplier.status.active') : t('supplier.status.inactive')}</SupplierBadge><button type="button" aria-label={t('supplier.edit', { name: product.name })} onClick={() => navigate(`/supplier-products/${product.id}/edit`)} className="rounded-lg p-1.5 text-brand-text hover:bg-sand-100"><Pencil size={15} /></button></div></td>
+                <td className="px-3 py-3"><SupplierBadge tone={product.status === 'ACTIVE' ? 'green' : 'gray'}>{product.status === 'ACTIVE' ? t('supplier.status.active') : t('supplier.status.inactive')}</SupplierBadge></td>
+                <td className="px-2 py-3"><RowActions product={product} onView3d={openDetail} onEdit={openEdit} /></td>
               </tr>)}</tbody>
             </table>
           </div>
-          <ul className="divide-y divide-line md:hidden">{products.map((product) => <li key={product.id} className="py-3 first:pt-0 last:pb-0">
-            <div className="flex items-start gap-3">{product.thumbnailUrl ? <img src={product.thumbnailUrl} alt="" className="h-16 w-16 shrink-0 rounded-lg bg-sand-50 object-cover" /> : <span aria-hidden className="grid h-16 w-16 shrink-0 place-items-center rounded-lg bg-sand-50 text-slate-400"><Box size={20} /></span>}
-              <div className="min-w-0 flex-1"><div className="flex items-start justify-between gap-2"><button type="button" onClick={() => navigate(`/supplier-products/${product.id}`)} className="line-clamp-2 text-left text-sm font-bold text-ink">{product.name}</button><button type="button" aria-label={t('supplier.edit', { name: product.name })} onClick={() => navigate(`/supplier-products/${product.id}/edit`)} className="shrink-0 rounded-lg p-1.5 text-brand-text hover:bg-sand-100"><Pencil size={15} /></button></div>
+          <ul className="divide-y divide-line md:hidden">{products.map((product) => <li key={product.id} className="group relative py-3 first:pt-0 last:pb-0">
+            <div className="flex items-start gap-3"><AuthImage path={product.thumbnailUrl} className="h-16 w-16 shrink-0 rounded-lg bg-sand-50 object-cover" fallback={<span aria-hidden className="grid h-16 w-16 shrink-0 place-items-center rounded-lg bg-sand-50 text-slate-400"><Box size={20} /></span>} />
+              {/* Stretched link: the name's ::after covers the whole item; the action buttons sit above it (z-10). */}
+              <div className="min-w-0 flex-1"><div className="flex items-start justify-between gap-2"><Link to={`/supplier-products/${product.id}`} className="line-clamp-2 text-left text-sm font-bold text-ink outline-none after:absolute after:inset-0 after:rounded-lg group-hover:text-brand-text focus-visible:after:ring-2 focus-visible:after:ring-brand">{product.name}</Link><RowActions product={product} onView3d={openDetail} onEdit={openEdit} /></div>
                 <p className="mt-1 truncate font-mono text-xs text-slate-500">{product.sku} · {product.blockCode}</p><p className="mt-1 truncate text-xs text-slate-500">{product.category?.name ?? '—'}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2"><b className="text-sm text-ink">{formatMoney(product.price)}</b><SupplierBadge tone={stockTone(product.stockStatus)}>{productStockLabel(product.stockStatus)}</SupplierBadge><SupplierBadge tone={product.status === 'ACTIVE' ? 'green' : 'gray'}>{product.status === 'ACTIVE' ? t('supplier.status.active') : t('supplier.status.inactive')}</SupplierBadge></div>
               </div>

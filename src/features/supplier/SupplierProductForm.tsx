@@ -110,7 +110,8 @@ export const SupplierProductForm: React.FC = () => {
         </SupplierCard>
       </div>
 
-      <aside className="space-y-5 xl:sticky xl:top-24">
+      {/* Spans both grid rows so the sticky action bar (left column only) never covers Publishing. */}
+      <aside className="space-y-5 xl:sticky xl:top-24 xl:row-span-2">
         <SupplierCard title={t('supplier.form.preview')}>
           {preview ? <img src={preview} alt={form.name || t('supplier.form.field.name')} className="h-40 w-full rounded-xl bg-sand-50 object-cover" /> : <div className="grid h-40 place-items-center rounded-xl bg-sand-50 text-sm text-subtext">{t('supplier.noImage')}</div>}
           <b className="mt-4 block text-lg text-ink">{form.name || t('supplier.form.field.name')}</b><p className="mt-1 text-sm text-slate-500">{form.sku || t('supplier.form.field.sku')} · {categories.find((item) => item.id === form.categoryId)?.name ?? t('supplier.form.field.categoryId')}</p>
@@ -119,7 +120,7 @@ export const SupplierProductForm: React.FC = () => {
         <SupplierCard title={t('supplier.form.publishing')}><label className="block text-sm font-medium">{t('supplier.form.field.status')}<select value={form.status} onChange={(event) => update('status', event.target.value)} className="mt-1.5 block w-full rounded-xl border border-control bg-surface px-3 py-2.5"><option value="ACTIVE">{t('supplier.status.active')}</option><option value="INACTIVE">{t('supplier.status.inactive')}</option></select></label>{categories.length === 0 && <p className="mt-3 text-xs text-amber-700">{t('supplier.noCategories')}</p>}</SupplierCard>
       </aside>
 
-      <div className="sticky bottom-2 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 p-3 shadow-float backdrop-blur xl:col-span-2">
+      <div className="sticky bottom-2 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 p-3 shadow-float backdrop-blur xl:col-start-1">
         <p className="hidden items-center gap-2 text-xs text-slate-500 sm:flex"><Check size={15} className="text-emerald-700" />{t('supplier.form.requiredHint')}</p>
         <div className="ml-auto flex gap-2"><SupplierButton type="button" secondary onClick={() => navigate('/supplier-catalog')}>{t('supplier.form.cancel')}</SupplierButton><SupplierButton type="submit" disabled={saving || categories.length === 0}><Save size={15} />{saving ? t('supplier.form.saving') : editing ? t('supplier.form.saveChanges') : t('supplier.form.create')}</SupplierButton></div>
       </div>
