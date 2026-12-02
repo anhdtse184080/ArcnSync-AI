@@ -28,6 +28,7 @@ Các bằng chứng dưới đây là mã nguồn/tests trong workspace và kế
 | Email alias có dấu `+` đăng ký và xác minh OTP được như địa chỉ riêng. | `e2e/specs/auth.spec.ts:99-119` dùng alias Gmail và hoàn tất OTP. |
 | Refresh thành công khi access token hỏng; phiên nhận access token mới. | `e2e/specs/auth.spec.ts:152-178`. |
 | Comment được đóng theo hai bước: designer `PATCH /comments/:id/status` với `ADDRESS`, customer với `ACCEPT`. | `e2e/specs/design-quotation.spec.ts:32-60, 169-179`. |
+| Comment trên version đã chốt bị BE từ chối với HTTP `422`, mã `VERSION_LOCKED` và thông báo “Bản thiết kế đã chốt để báo giá / bàn giao, không comment được nữa”. | `e2e/specs/design-quotation.spec.ts:21-39` (`expectLockedCommentRejection`); test designer/customer tại `:93-98`. |
 
 ## Chưa kiểm chứng / bị chặn
 

@@ -259,7 +259,7 @@ test.describe('Project + site survey @phase2', () => {
     await Promise.all([staffContext, homeownerContext, designerContext, owner2Context].filter(Boolean).map((context) => context.close()));
   });
 
-  test('staff creates one DRAFT project and rejects invalid customers', async () => {
+  test('staff creates one DRAFT project and rejects invalid customers @api-only', async () => {
     const project = await apiGet(`/projects/${projectId}`, staff.accessToken);
     expect(project.status).toBe(200);
     const result = await project.json() as { status?: string; title?: string };

@@ -57,7 +57,7 @@ test('role × route guard matrix redirects every disallowed role to its default 
   }
 });
 
-test('BE rejects unauthenticated and forbidden role requests', async ({ request }) => {
+test('BE rejects unauthenticated and forbidden role requests @api-only', async ({ request }) => {
   const reportStatus = (role: string, endpoint: string, actual: number, expected: number) => {
     console.log(`[BE authorization] role=${role} GET ${endpoint} actual=${actual} expected=${expected}`);
     expect(actual, `${role} GET ${endpoint} should return ${expected}`).toBe(expected);
