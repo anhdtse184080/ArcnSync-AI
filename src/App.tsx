@@ -8,7 +8,6 @@ import { LoginPage } from '@/features/auth/LoginPage';
 import { SignUpPage } from '@/features/auth/SignUpPage';
 import { VerifyOtpPage } from '@/features/auth/VerifyOtpPage';
 import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage';
-import { NoApiPage } from '@/features/auth/NoApiPage';
 import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage';
 import { AcceptInvitation } from '@/features/auth/AcceptInvitation';
 import { HomeownerPayments } from '@/features/homeowner/HomeownerPayments';
@@ -241,7 +240,6 @@ function App() {
           <Route path="/verify-otp" element={<VerifyOtpPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
-          <Route path="/no-api" element={<NoApiPage />} />
           <Route path="/accept-invitation" element={<AcceptInvitation />} />
           <Route path="/auth/accept-invitation" element={<AcceptInvitation />} />
           <Route path="/accept-invite" element={<AcceptInvitation />} />
