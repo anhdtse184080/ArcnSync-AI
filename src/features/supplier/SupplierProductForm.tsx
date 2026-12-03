@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Check, Save } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ApiError, downloadFile, fetchBlobUrl } from '@/services/authService';
+import { ApiError, downloadFile, fetchBlobUrl, revokeBlobUrl } from '@/services/authService';
 import { t } from '@/i18n';
 import { catalogService, type CatalogCategory, type CatalogProduct, type ProductPayload, type ProductUnit, type StockStatus } from '@/services/catalogService';
 import { SupplierButton, SupplierCard, SupplierPageFrame } from './SupplierPageFrame';
@@ -43,6 +43,8 @@ export const SupplierProductForm: React.FC = () => {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [productId]);
+  // The preview above is fetched outside AuthImage: free its cached blob when leaving the form.
+  useEffect(() => () => { if (productId) revokeBlobUrl(`/products/${productId}/thumbnail`); }, [productId]);
 
   const update = (key: keyof FormState, value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -63,8 +65,11 @@ export const SupplierProductForm: React.FC = () => {
     try {
       const product = productId ? await catalogService.updateProduct(productId, payload) : await catalogService.createProduct(payload);
       setSaved(product);
-      if (!productId) navigate(`/supplier-products/${product.id}/edit`, { replace: true });
-      if (thumbFile) await catalogService.uploadProductFile(product.id, 'thumbnail', thumbFile);
+      if (thumbFile) {
+        const updated = await catalogService.uploadProductFile(product.id, 'thumbnail', thumbFile);
+        // The thumbnail keeps the same API path after a new upload: drop the cached blob so lists show the new image.
+        revokeBlobUrl(updated.thumbnailUrl ?? `/products/${product.id}/thumbnail`);
+      }
       if (modelFile) await catalogService.uploadProductFile(product.id, 'model-3d', modelFile);
       navigate('/supplier-catalog');
     } catch (cause) {

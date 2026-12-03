@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDownToLine, ArrowLeft, Box, CheckCircle2, Pencil } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AuthImage } from '@/components/ui';
+import { ModelViewerDialog } from '@/components/viewer';
 import { ApiError, downloadFile } from '@/services/authService';
 import { formatCatalogPrice, productStockLabel, catalogService, type CatalogProduct } from '@/services/catalogService';
 import { t } from '@/i18n';
@@ -26,6 +27,7 @@ export const SupplierProductDetail: React.FC = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
+  const [show3d, setShow3d] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -67,10 +69,7 @@ export const SupplierProductDetail: React.FC = () => {
       <div className="relative overflow-hidden rounded-2xl border border-line bg-white lg:sticky lg:top-24">
         <AuthImage path={product.thumbnailUrl} alt={product.name} className="aspect-square w-full object-contain p-6 sm:p-10" fallback={<div className="grid aspect-square w-full place-items-center text-slate-300"><Box size={64} /></div>} />
         {product.model3dUrl && (
-          // The shared 3D viewer (task 2) is not merged yet: the button waits, disabled. A disabled button shows no tooltip, so the wrapper carries it.
-          <span title={t('supplier.actions.comingSoon')} className="absolute bottom-4 left-4">
-            <button type="button" disabled className="inline-flex items-center gap-2 rounded-full bg-dark/90 px-4 py-2 text-sm font-semibold text-white shadow-float backdrop-blur disabled:cursor-not-allowed disabled:opacity-60"><Box size={16} />{t('supplier.actions.viewIn3d')}</button>
-          </span>
+          <button type="button" onClick={() => setShow3d(true)} className="absolute bottom-4 left-4 inline-flex items-center gap-2 rounded-full bg-dark/90 px-4 py-2 text-sm font-semibold text-white shadow-float backdrop-blur transition hover:bg-dark"><Box size={16} />{t('supplier.actions.viewIn3d')}</button>
         )}
       </div>
 
@@ -104,6 +103,7 @@ export const SupplierProductDetail: React.FC = () => {
         </div>
       </div>
     </div>
+    {show3d && product.model3dUrl && <ModelViewerDialog title={product.name} path={product.model3dUrl} onClose={() => setShow3d(false)} />}
   </SupplierPageFrame>;
 };
 

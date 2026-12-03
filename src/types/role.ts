@@ -59,7 +59,6 @@ export const ROLE_CONFIG: Record<UserRole, { defaultPath: string; badge: string;
     navItems: [
       { label: t('nav.dashboard'), path: '/supplier-dashboard' },
       { label: t('nav.products'), path: '/supplier-catalog' },
-      { label: 'Application status', path: '/supplier-application' },
       { label: t('nav.messages'), path: '/messages' },
       { label: t('nav.profileSettings'), path: '/settings' },
     ],

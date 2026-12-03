@@ -3,6 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Button, ErrorState } from '@/components/ui';
 import { errorText, t } from '@/i18n';
 import { STAGE_BG } from '@/features/design-workspace/view';
@@ -92,6 +93,11 @@ export function GlbPreviewCanvas({ modelKey, load }: GlbPreviewProps) {
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(STAGE_BG);
+    // Metal surfaces (metalness ≈ 1, e.g. gold) only show what they reflect: without an environment they render black.
+    // The environment goes on metal materials only, so the other models keep the lights' look and are not washed out.
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
 
     const camera = new THREE.PerspectiveCamera(45, el.clientWidth / Math.max(el.clientHeight, 1), 0.05, 500);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -132,6 +138,15 @@ export function GlbPreviewCanvas({ modelKey, load }: GlbPreviewProps) {
           return;
         }
         modelRoot = gltf.scene;
+        modelRoot.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh)) return;
+          for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+            if (mat instanceof THREE.MeshStandardMaterial && mat.metalness > 0.5 && !mat.envMap) {
+              mat.envMap = envMap;
+              mat.needsUpdate = true;
+            }
+          }
+        });
         scene.add(modelRoot);
         frameModel(modelRoot, camera, controls);
         resetRef.current = () => { if (modelRoot) frameModel(modelRoot, camera, controls); };
@@ -152,6 +167,7 @@ export function GlbPreviewCanvas({ modelKey, load }: GlbPreviewProps) {
       ro.disconnect();
       controls.dispose();
       if (modelRoot) disposeObject(modelRoot);
+      envMap.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       if (renderer.domElement.parentNode === el) el.removeChild(renderer.domElement);
