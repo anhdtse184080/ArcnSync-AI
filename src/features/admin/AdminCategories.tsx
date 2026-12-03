@@ -8,6 +8,7 @@ import { catalogService } from '@/services/catalogService';
 import type { CatalogCategory, CostCategory } from '@/services/catalogService';
 
 const COST: CostCategory[] = ['FURNITURE', 'FINISHING', 'LIGHTING', 'DECOR', 'OTHER'];
+const MAX_MODEL_SIZE = 50 * 1024 * 1024;
 type Form = { id: string | null; code: string; name: string; parentId: string; defaultModelUrl: string | null; hasDefaultModel: boolean; modelFile: File | null; costCategory: CostCategory | ''; isActive: boolean };
 const blank: Form = { id: null, code: '', name: '', parentId: '', defaultModelUrl: null, hasDefaultModel: false, modelFile: null, costCategory: 'FURNITURE', isActive: true };
 
@@ -17,6 +18,7 @@ export function AdminCategories() {
   const [error, setError] = useState('');
   const [form, setForm] = useState<Form | null>(null);
   const [formError, setFormError] = useState('');
+  const [modelFileError, setModelFileError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -27,7 +29,7 @@ export function AdminCategories() {
   useEffect(() => { Promise.resolve().then(load); }, [load]);
 
   const openForm = (c?: CatalogCategory) => {
-    setFormError(''); setFieldErrors({});
+    setFormError(''); setModelFileError(''); setFieldErrors({});
     setForm(c ? { id: c.id, code: c.code, name: c.name, parentId: c.parentId ?? '', defaultModelUrl: c.defaultModelUrl, hasDefaultModel: c.hasDefaultModel, modelFile: null, costCategory: c.costCategory ?? '', isActive: c.isActive } : { ...blank });
   };
   const set = (p: Partial<Form>) => setForm((f) => (f ? { ...f, ...p } : f));
@@ -39,7 +41,15 @@ export function AdminCategories() {
     if (!form.id && !/^[A-Z0-9_]+$/.test(form.code)) local.code = form.code ? t('categories.codeHint') : t('common.required');
     if (!form.name.trim()) local.name = t('common.required');
     setFieldErrors(local); setFormError('');
-    if (Object.keys(local).length) return;
+    const selectedModelError = form.modelFile
+      ? !/\.glb$/i.test(form.modelFile.name)
+        ? 'Choose a .glb file for the shared category model.'
+        : form.modelFile.size > MAX_MODEL_SIZE
+          ? 'The category model must be 50 MB or smaller.'
+          : ''
+      : '';
+    setModelFileError(selectedModelError);
+    if (Object.keys(local).length || selectedModelError) return;
     setBusy(true);
     try {
       let categoryId = form.id;
@@ -138,8 +148,20 @@ export function AdminCategories() {
                 )}
               </Field>
             </div>
-            <Field label={t('categories.model')} hint="Upload a .glb file (maximum 50 MB). Model files are managed separately from category details.">
-              {(f) => <div className="space-y-2"><Input {...f} type="file" accept=".glb,model/gltf-binary" onChange={(e) => set({ modelFile: e.target.files?.[0] ?? null })} />
+            <Field label={t('categories.model')} hint="This shared model is the category placeholder before a supplier product is selected. Choose a neutral-gray .glb file (maximum 50 MB).">
+              {(f) => <div className="space-y-2"><Input {...f} type="file" accept=".glb,model/gltf-binary" aria-invalid={!!modelFileError} onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                const message = file
+                  ? !/\.glb$/i.test(file.name)
+                    ? 'Choose a .glb file for the shared category model.'
+                    : file.size > MAX_MODEL_SIZE
+                      ? 'The category model must be 50 MB or smaller.'
+                      : ''
+                  : '';
+                setModelFileError(message);
+                set({ modelFile: message ? null : file });
+              }} />
+                {modelFileError && <p role="alert" className="text-xs text-rose-700">{modelFileError}</p>}
                 <p className="text-xs text-slate-500">{form.hasDefaultModel ? `A model is attached${form.defaultModelUrl ? `: ${form.defaultModelUrl}` : ''}.` : 'No model attached.'}</p>
                 {form.id && form.hasDefaultModel && <div className="flex gap-2">{form.defaultModelUrl?.startsWith('/product-categories/') && <Button size="sm" disabled={busy} onClick={downloadModel}>Download model</Button>}<Button size="sm" disabled={busy} onClick={removeModel}>Remove model</Button></div>}
               </div>}
