@@ -184,7 +184,7 @@ export const Header: React.FC<HeaderProps> = ({ role, activeTab, onLoginClick, o
     return (
       <header className="sticky top-0 z-50 border-b border-line bg-surface">
         <div className="mx-auto flex h-16 w-full max-w-[1440px] items-center justify-between gap-3 px-6 sm:gap-6 lg:px-12">
-          <Logo size={32} to="/" tone="brandMark" />
+          <Logo size={32} to="/" />
           <nav className="hidden gap-6 text-sm font-medium md:flex lg:gap-8" aria-label="Main">
             {publicLinks.map(({ label, hash }) => (
               <SectionLink
@@ -240,7 +240,7 @@ export const Header: React.FC<HeaderProps> = ({ role, activeTab, onLoginClick, o
     <header className="sticky top-0 z-50 border-b border-line bg-surface">
       <div className="mx-auto flex min-h-16 w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-4 px-6 lg:px-12">
         <div className="flex min-h-16 min-w-0 flex-[1_1_600px] items-center gap-3 xl:gap-6">
-          <Logo size={32} to={config.defaultPath} tone="brandMark" />
+          <Logo size={32} to={config.defaultPath} />
 
           <SlidingNav
             label={`${config.badge} navigation`}

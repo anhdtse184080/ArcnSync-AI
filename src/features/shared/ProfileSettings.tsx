@@ -7,8 +7,6 @@ import { changeMyPassword, getMyProfile, updateMyProfile, type UserProfile } fro
 import { ROLE_CONFIG } from '@/types/role';
 
 const fieldClass = 'mt-1.5 w-full rounded-xl border border-control bg-sand-100 px-4 py-3 text-sm text-ink outline-none transition focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand-soft disabled:cursor-not-allowed disabled:bg-sand-100 disabled:text-subtext';
-const roleKey = (role: UserProfile['role']) => role === 'designer' ? 'designerProfile' : role === 'supplier' ? 'supplierProfile' : null;
-
 function apiErrorMessage(error: unknown, action: 'load' | 'profile' | 'password'): string {
   if (error instanceof ApiError) {
     if (error.status === 0) return 'Could not connect to the server. Check your connection and try again.';
@@ -26,7 +24,6 @@ export const ProfileSettings: React.FC = () => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [fullName, setFullName] = useState(sessionUser?.name ?? '');
   const [phone, setPhone] = useState(sessionUser?.phone ?? '');
-  const [roleDetails, setRoleDetails] = useState<Record<string, string>>({});
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -43,11 +40,6 @@ export const ProfileSettings: React.FC = () => {
       setProfile(data);
       setFullName(data.fullName ?? '');
       setPhone(data.phone ?? '');
-      const key = roleKey(data.role);
-      const details = key ? data[key] : undefined;
-      if (details && typeof details === 'object') {
-        setRoleDetails(Object.fromEntries(Object.entries(details).map(([name, value]) => [name, String(value ?? '')])));
-      }
     }).catch((error: unknown) => {
       if (mounted) setNotice({ text: apiErrorMessage(error, 'load'), error: true });
     }).finally(() => { if (mounted) setLoading(false); });
@@ -58,11 +50,6 @@ export const ProfileSettings: React.FC = () => {
     if (!profile) return;
     setFullName(profile.fullName ?? '');
     setPhone(profile.phone ?? '');
-    const key = roleKey(profile.role);
-    const details = key ? profile[key] : undefined;
-    setRoleDetails(details && typeof details === 'object'
-      ? Object.fromEntries(Object.entries(details).map(([name, value]) => [name, String(value ?? '')]))
-      : {});
     setNotice(null);
   };
 
@@ -72,9 +59,7 @@ export const ProfileSettings: React.FC = () => {
     setSavingProfile(true);
     setNotice(null);
     try {
-      const key = roleKey(profile.role);
-      const details = Object.fromEntries(Object.entries(roleDetails).filter(([, value]) => value.trim()));
-      const updated = await updateMyProfile({ fullName: fullName.trim(), phone: phone.trim(), ...(key ? { [key]: details } : {}) });
+      const updated = await updateMyProfile({ fullName: fullName.trim(), phone: phone.trim() });
       setProfile(updated);
       setFullName(updated.fullName ?? '');
       setPhone(updated.phone ?? '');
@@ -106,18 +91,12 @@ export const ProfileSettings: React.FC = () => {
   const roleLabel = role ? ROLE_CONFIG[role].badge : 'Account';
   const initials = (profile?.fullName || sessionUser?.name || profile?.email || sessionUser?.email || 'U')
     .trim().split(/\s+/).map((part) => part[0]?.toUpperCase()).slice(0, 2).join('');
-  const roleFields = profile?.role === 'designer'
-    ? [['jobTitle', 'Job title (optional)'], ['specialty', 'Specialty']]
-    : profile?.role === 'supplier'
-      ? [['companyName', 'Company name'], ['warehouseAddress', 'Warehouse address']]
-      : [];
-  const profileDetails = (profile?.role === 'designer' ? profile.designerProfile : profile?.role === 'supplier' ? profile.supplierProfile : undefined) ?? {};
   const unavailablePreferences = ['New message', 'New version or feedback on my project', 'Project deadline reminders', 'Weekly summary email'];
 
   return <div className="flex min-h-screen flex-col bg-sand-50 font-sans">
     <Header role={role}/>
     <main className="mx-auto w-full max-w-[1440px] flex-1 px-5 py-10 lg:px-12">
-      <div className="mb-7"><h1 className="text-3xl font-extrabold tracking-tight text-ink">Profile &amp; Settings</h1><p className="mt-2 text-base text-slate-500">One profile page shared by every role. Fields adapt to your role.</p></div>
+      <div className="mb-7"><h1 className="text-3xl font-extrabold tracking-tight text-ink">Profile &amp; Settings</h1><p className="mt-2 text-base text-slate-500">View and update your core account information.</p></div>
       {notice && <div role={notice.error ? 'alert' : 'status'} className={`mb-6 rounded-xl border px-4 py-3 text-sm ${notice.error ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>{notice.text}</div>}
 
       <div className="profile-settings-layout grid items-start gap-6">
@@ -126,13 +105,6 @@ export const ProfileSettings: React.FC = () => {
           <h2 className="mt-4 text-2xl font-extrabold text-ink">{loading ? 'Loading profile…' : profile?.fullName || sessionUser?.name || 'Account'}</h2>
           <span className={`mt-3 inline-flex rounded-full px-3 py-1 text-sm font-bold ${role ? roleBadgeClass(role) : 'bg-slate-200 text-slate-800 ring-1 ring-inset ring-slate-300'}`}>{roleLabel}</span>
           <p className="mt-4 break-all text-sm text-slate-500">{profile?.email ?? sessionUser?.email ?? ''}</p>
-          <dl className="mt-6 space-y-3 border-t border-line pt-5 text-left text-sm">
-            <div className="flex justify-between gap-3"><dt className="text-slate-500">Joined</dt><dd className="font-bold text-ink" title="Join date is not returned by the current profile API.">—</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-slate-500">Assigned projects</dt><dd className="font-bold text-ink" title="Project count is not returned by the current profile API.">—</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-slate-500">Team</dt><dd className="font-bold text-ink" title="Team information is not returned by the current profile API.">—</dd></div>
-            {role === 'designer' && Object.entries(profileDetails).map(([label, value]) => <div key={label} className="flex justify-between gap-3"><dt className="capitalize text-slate-500">{label.replace(/([A-Z])/g, ' $1')}</dt><dd className="text-right font-bold text-ink">{String(value ?? '—')}</dd></div>)}
-            {role === 'supplier' && Object.entries(profileDetails).map(([label, value]) => <div key={label} className="flex justify-between gap-3"><dt className="capitalize text-slate-500">{label.replace(/([A-Z])/g, ' $1')}</dt><dd className="text-right font-bold text-ink">{String(value ?? '—')}</dd></div>)}
-          </dl>
         </aside>
 
         <div className="space-y-6">
@@ -142,9 +114,8 @@ export const ProfileSettings: React.FC = () => {
               <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
                 <label className="text-sm font-medium text-slate-500">Full name<input className={fieldClass} value={fullName} onChange={(event) => setFullName(event.target.value)} required disabled={!profile}/></label>
                 <label className="text-sm font-medium text-slate-500">Phone<input className={fieldClass} value={phone} onChange={(event) => setPhone(event.target.value)} disabled={!profile}/></label>
-                <label className="text-sm font-medium text-slate-500">Email<input className={`${fieldClass} bg-slate-100`} value={profile?.email ?? sessionUser?.email ?? ''} readOnly/><span className="mt-1 block text-xs text-subtext">Email is managed by the account system.</span></label>
-                <label className="text-sm font-medium text-slate-500">Language<input className={`${fieldClass} bg-slate-100`} value="English" readOnly disabled/><span className="mt-1 block text-xs text-subtext">Language preferences are not available in the current API.</span></label>
-                {roleFields.map(([key, label]) => <label key={key} className="text-sm font-medium text-slate-500">{label}<input className={fieldClass} value={roleDetails[key] ?? ''} onChange={(event) => setRoleDetails((current) => ({ ...current, [key]: event.target.value }))}/></label>)}
+                <label className="text-sm font-medium text-slate-500">Email<input className={`${fieldClass} bg-slate-100`} value={profile?.email ?? sessionUser?.email ?? ''} readOnly/></label>
+                <label className="text-sm font-medium text-slate-500">Language<input className={`${fieldClass} bg-slate-100`} value="English" readOnly disabled/></label>
               </div>
               <div className="mt-5 flex justify-end gap-3"><button type="button" onClick={resetProfileForm} disabled={!profile || savingProfile} className="rounded-xl border border-slate-300 px-5 py-3 text-sm font-bold text-ink hover:bg-sand-50 disabled:opacity-50">Cancel</button><button disabled={savingProfile || !profile} className="rounded-xl bg-brand px-5 py-3 text-sm font-bold text-white hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50">{savingProfile ? 'Saving…' : 'Save changes'}</button></div>
             </>}

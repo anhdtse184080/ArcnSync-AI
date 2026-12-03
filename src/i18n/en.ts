@@ -2135,7 +2135,7 @@ export const en = {
       address: 'Address',
       /** Placeholder details: replace with the company's real ones before launch. */
       values: {
-        hotline: '(028) 0000 0000',
+        hotline: '0901263281',
         email: 'support@arcnsync.ai',
         zalo: 'ArcnSync AI',
         address: 'Ho Chi Minh City, Vietnam',

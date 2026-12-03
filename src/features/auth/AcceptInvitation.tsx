@@ -148,21 +148,7 @@ export const AcceptInvitation: React.FC = () => {
         ) : (
           /* STATE 1 & 2: DEFAULT & ERROR (Image 4 & Image 3) */
           <div className="w-full max-w-[460px] bg-surface rounded-3xl border border-line/80 shadow-xs p-8 animate-in fade-in zoom-in-95 duration-200">
-            {/* Logo Squircle Icon */}
-            <div className="w-9 h-9 rounded-xl bg-dark text-surface flex items-center justify-center mb-5 shadow-xs">
-              <svg
-                className="w-5 h-5 text-white"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                <polyline points="9 22 9 12 15 12 15 22" />
-              </svg>
-            </div>
+            <Logo size={36} showText={false} className="mb-5" />
 
             <h1 className="text-2xl font-extrabold text-ink tracking-tight">
               You're invited to ArcnSync AI
