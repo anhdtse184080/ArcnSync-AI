@@ -254,11 +254,6 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSignUpClick }) => {
         </button>
       </p>
 
-      {/* Account Access Notice */}
-      <div className="bg-sand-100 border border-sand-200 rounded-2xl p-4 text-xs lg:text-sm text-ink leading-relaxed mb-4">
-        Access follows the role assigned to your account. All users sign in through this page.
-      </div>
-
       {/* Footer Copyright */}
       <div className="text-xs text-subtext">
         © 2026 ArcnSync AI

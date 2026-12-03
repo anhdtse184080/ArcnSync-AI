@@ -231,7 +231,7 @@ export const Header: React.FC<HeaderProps> = ({ role, activeTab, onLoginClick, o
 
     // Supplier & Designer sub-routes
     return (
-      (itemPath === '/supplier-catalog' && (path.startsWith('/supplier-products/') || path === '/supplier-catalog/import')) ||
+      (itemPath === '/supplier-catalog' && path.startsWith('/supplier-products/')) ||
       (itemPath === '/designer-projects' && /^\/designer-projects\//.test(path))
     );
   };
