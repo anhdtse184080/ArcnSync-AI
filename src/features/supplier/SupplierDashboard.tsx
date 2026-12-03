@@ -57,12 +57,14 @@ export const SupplierDashboard: React.FC = () => {
       <SupplierCard title={t('supplier.dashboardProducts')}>
         {loading && products.length === 0 ? <div aria-busy="true" className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-14 animate-pulse rounded-xl bg-sand-50" />)}</div>
           : products.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">{error ? t('supplier.previewUnavailable') : t('supplier.empty')} { !error && <button className="font-semibold text-brand-text" onClick={() => navigate('/supplier-products/new')}>{t('supplier.addFirst')}</button>}</p>
-          : <ul className="divide-y divide-slate-100">{products.slice(0, 6).map((product) => <li key={product.id} className="group relative flex min-w-0 items-center gap-3 py-3 first:pt-0 last:pb-0">
-            <AuthImage path={product.thumbnailUrl} className="h-12 w-12 shrink-0 rounded-lg bg-sand-50 object-cover" fallback={<span aria-hidden className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-sand-50 text-slate-400"><Box size={20} /></span>} />
-            {/* Stretched link: the name's ::after covers the whole row, so a click anywhere opens the detail page. */}
-            <span className="min-w-0 flex-1"><Link to={`/supplier-products/${product.id}`} className="block truncate text-sm font-bold text-ink outline-none after:absolute after:inset-0 after:rounded-lg group-hover:text-brand-text focus-visible:after:ring-2 focus-visible:after:ring-brand">{product.name}</Link><span className="mt-1 block truncate text-xs text-slate-500">{product.sku} · {product.category.name}</span></span>
-            <span className="hidden shrink-0 text-right sm:block"><b className="block text-sm text-ink">VND {formatCatalogPrice(product.price)}</b><span className="mt-1 block"><SupplierBadge tone={product.stockStatus === 'IN_STOCK' ? 'green' : product.stockStatus === 'PRE_ORDER' ? 'amber' : 'red'}>{productStockLabel(product.stockStatus)}</SupplierBadge></span></span>
-            <ArrowRight aria-hidden size={16} className="shrink-0 text-brand-text transition group-hover:translate-x-0.5" />
+          : <ul className="divide-y divide-slate-100">{products.slice(0, 6).map((product) => <li key={product.id} className="py-1.5 first:pt-0 last:pb-0">
+            {/* The whole row — thumbnail, name, price and the arrow — is one link to the detail page. */}
+            <Link to={`/supplier-products/${product.id}`} className="group flex min-w-0 items-center gap-3 rounded-lg px-1 py-1.5 outline-none transition hover:bg-sand-50 focus-visible:ring-2 focus-visible:ring-brand">
+              <AuthImage path={product.thumbnailUrl} className="h-12 w-12 shrink-0 rounded-lg bg-sand-50 object-cover" fallback={<span aria-hidden className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-sand-50 text-slate-400"><Box size={20} /></span>} />
+              <span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-ink group-hover:text-brand-text">{product.name}</span><span className="mt-1 block truncate text-xs text-slate-500">{product.sku} · {product.category.name}</span></span>
+              <span className="hidden shrink-0 text-right sm:block"><b className="block text-sm text-ink">VND {formatCatalogPrice(product.price)}</b><span className="mt-1 block"><SupplierBadge tone={product.stockStatus === 'IN_STOCK' ? 'green' : product.stockStatus === 'PRE_ORDER' ? 'amber' : 'red'}>{productStockLabel(product.stockStatus)}</SupplierBadge></span></span>
+              <ArrowRight aria-hidden size={16} className="shrink-0 text-brand-text transition group-hover:translate-x-0.5" />
+            </Link>
           </li>)}</ul>}
         <SupplierButton secondary onClick={() => navigate('/supplier-catalog')} className="mt-4 w-full sm:w-auto">{t('supplier.manageCatalog')} <ArrowRight size={15} /></SupplierButton>
       </SupplierCard>
