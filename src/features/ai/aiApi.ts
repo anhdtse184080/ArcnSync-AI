@@ -1,4 +1,5 @@
-import { apiFetch, apiRequest, buildApiError } from '@/services/authService';
+import { apiFetch, apiRequest, buildApiError, fetchApiBlob } from '@/services/authService';
+import { buildAiMessageBody, normalizeAiMessage } from './aiLogic';
 
 export interface AiQuota { limit: number; used: number }
 export interface AiConversation {
@@ -26,16 +27,44 @@ export interface AiSuggestedProduct {
   styleNames: string[];
   thumbnailUrl: string | null;
 }
+/**
+ * A room photo the customer sent (UPLOAD) or the AI's redrawn image (AI). `url` is an API path behind the Bearer token
+ * (`/ai-messages/:messageId/attachments/:attachmentId`): never put it in <img src>.
+ */
+export interface AiAttachment {
+  id: string;
+  url: string;
+  mimeType: string;
+  sizeBytes: number;
+  source: 'UPLOAD' | 'AI';
+  /** AI images: the style they were drawn in. */
+  styleId: string | null;
+  /** AI images: the image they were drawn from. */
+  baseAttachmentId: string | null;
+}
 export interface AiMessage {
   id: string;
   conversationId: string;
   role: 'USER' | 'ASSISTANT';
   content: string;
   products: AiSuggestedProduct[];
+  /** Empty for questions and answers, and for every message sent before images existed. */
+  attachments: AiAttachment[];
   createdAt: string;
 }
 export interface AiMessagePage { items: AiMessage[]; hasMore: boolean }
-export type AiStatusKind = 'SEARCHING_STYLES' | 'SEARCHING_PRODUCTS';
+export type AiStatusKind = 'SEARCHING_STYLES' | 'SEARCHING_PRODUCTS' | 'GENERATING_IMAGE';
+/**
+ * One send: a question `{ content }`, a new room photo (`file`), or an image of this conversation to edit further
+ * (`baseImageId`). `styleId` only goes with an image; without it the server keeps the edited AI image's style, or
+ * uses the project's preferred style.
+ */
+export interface AiSendInput {
+  content: string;
+  file?: File | null;
+  baseImageId?: string | null;
+  styleId?: string | null;
+}
 export interface AiStreamDone {
   message: AiMessage;
   generationId: string;
@@ -106,6 +135,43 @@ async function* readSse(response: Response): AsyncGenerator<AiStreamEvent> {
   }
 }
 
+/** Messages from before images existed may come without `attachments`. */
+function normalizeEvent(event: AiStreamEvent): AiStreamEvent {
+  if (event.event === 'message') return { ...event, data: normalizeAiMessage(event.data) };
+  if (event.event === 'done') return { ...event, data: { ...event.data, message: normalizeAiMessage(event.data.message) } };
+  return event;
+}
+
+/**
+ * Sends a question, a room photo (multipart, the browser sets the boundary) or an edit of an image of the conversation
+ * (JSON), and reads the SSE answer. No client timeout: an image takes 30–90 s. Errors before the stream are JSON
+ * (ApiError with `code`); an SSE `error` throws an Error with its `code` and no status.
+ */
+export async function sendAiMessage(
+  conversationId: string,
+  input: AiSendInput,
+  { signal, onEvent }: { signal?: AbortSignal; onEvent: (event: AiStreamEvent) => void },
+) {
+  const response = await apiFetch(`/ai-conversations/${enc(conversationId)}/messages`, {
+    method: 'POST',
+    headers: { Accept: 'text/event-stream' },
+    body: buildAiMessageBody(input),
+    signal,
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw buildApiError(response.status, body, `AI request failed (${response.status}).`);
+  }
+  for await (const event of readSse(response)) {
+    if (event.event === 'error') {
+      const e = new Error(event.data.message) as Error & { code?: string };
+      e.code = event.data.code;
+      throw e;
+    }
+    onEvent(normalizeEvent(event));
+  }
+}
+
 export const aiApi = {
   listConversations: (projectId: string, page = 1, limit = 100) =>
     apiRequest<AiConversationPage>(`/projects/${enc(projectId)}/ai-conversations?page=${page}&limit=${limit}`),
@@ -114,31 +180,15 @@ export const aiApi = {
       method: 'POST', body: JSON.stringify(title?.trim() ? { title: title.trim() } : {}),
     }),
   getConversation: (id: string) => apiRequest<AiConversationDetail>(`/ai-conversations/${enc(id)}`),
-  getMessages: (id: string, before?: string, limit = 30) => {
+  getMessages: async (id: string, before?: string, limit = 30) => {
     const query = new URLSearchParams({ limit: String(limit) });
     if (before) query.set('before', before);
-    return apiRequest<AiMessagePage>(`/ai-conversations/${enc(id)}/messages?${query}`);
+    const page = await apiRequest<AiMessagePage>(`/ai-conversations/${enc(id)}/messages?${query}`);
+    return { ...page, items: page.items.map(normalizeAiMessage) };
   },
-  async sendMessage(id: string, content: string, onEvent: (event: AiStreamEvent) => void, signal?: AbortSignal) {
-    const response = await apiFetch(`/ai-conversations/${enc(id)}/messages`, {
-      method: 'POST',
-      headers: { Accept: 'text/event-stream' },
-      body: JSON.stringify({ content }),
-      signal,
-    });
-    if (!response.ok) {
-      const body = await response.json().catch(() => null);
-      throw buildApiError(response.status, body, `AI request failed (${response.status}).`);
-    }
-    for await (const event of readSse(response)) {
-      if (event.event === 'error') {
-        const e = new Error(event.data.message) as Error & { code?: string };
-        e.code = event.data.code;
-        throw e;
-      }
-      onEvent(event);
-    }
-  },
+  sendMessage: sendAiMessage,
+  /** An image of a message (GET /ai-messages/:id/attachments/:attachmentId). 404 AI_ATTACHMENT_NOT_FOUND. */
+  fetchAttachment: (path: string, signal?: AbortSignal) => fetchApiBlob(path, signal),
   getKnowledgeIndex: (sourceType?: KnowledgeSourceType) => {
     const query = sourceType ? `?sourceType=${encodeURIComponent(sourceType)}` : '';
     return apiRequest<KnowledgeIndexStatus[]>(`/admin/knowledge-chunks${query}`);
