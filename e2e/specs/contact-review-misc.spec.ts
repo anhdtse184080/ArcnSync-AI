@@ -165,8 +165,11 @@ test.describe('Public contact inquiry and staff review', () => {
     const all = await allResponse.json() as { items: Array<{ id: string; owner: { id: string } }> };
     const expectedOwned = all.items.filter((item) => item.owner.id === customer.user.id).map((item) => item.id).sort();
     expect(payload.items.map((item) => item.id).sort()).toEqual(expectedOwned);
-    for (const item of payload.items) {
-      await expect(customerPage.locator('article').filter({ hasText: item.buildingName })).toHaveCount(1);
+    // Several owned apartments can share a building name (two "Bcons Garden" units in a fuller seed).
+    const perBuilding = new Map<string, number>();
+    for (const item of payload.items) perBuilding.set(item.buildingName, (perBuilding.get(item.buildingName) ?? 0) + 1);
+    for (const [buildingName, count] of perBuilding) {
+      await expect(customerPage.locator('article').filter({ hasText: buildingName })).toHaveCount(count);
     }
     await expect(apartments.apartmentCards()).toHaveCount(payload.items.length);
   });

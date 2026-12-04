@@ -3,7 +3,9 @@ import { apiPost, injectSession, loginApi, type LoginResult } from '../support/a
 import { env } from '../support/env.js';
 import { ChatAiPage } from '../pages/chat-ai.page.js';
 
-const PROJECT_ID = '09fbcc50-e81a-420e-b633-e27522375458';
+import { DEMO_PROJECT_ID } from '../support/seed-ids.js';
+
+const PROJECT_ID = DEMO_PROJECT_ID;
 
 async function loginSeedCustomer(): Promise<LoginResult> {
   const email = process.env.DESIGN_CUSTOMER_EMAIL?.trim();

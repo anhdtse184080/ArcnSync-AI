@@ -3,7 +3,9 @@ import { apiGet, apiPost, injectSession, loginApi, type LoginResult } from '../s
 import { env } from '../support/env.js';
 import { ChatPage } from '../pages/chat-ai.page.js';
 
-const PROJECT_ID = '09fbcc50-e81a-420e-b633-e27522375458';
+import { DEMO_PROJECT_ID } from '../support/seed-ids.js';
+
+const PROJECT_ID = DEMO_PROJECT_ID;
 const API_MESSAGE = `E2E-${Date.now()}-api`;
 const CUSTOMER_UI_MESSAGE = `E2E-${Date.now()}-customer-ui`;
 const STAFF_UI_MESSAGE = `E2E-${Date.now()}-staff-ui`;

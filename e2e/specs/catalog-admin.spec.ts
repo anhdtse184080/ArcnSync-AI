@@ -44,7 +44,8 @@ test.describe('Supplier catalog and admin read-only pages', () => {
   test('Supplier opens product catalog and sees the listing', async () => {
     const catalog = new SupplierCatalogPage(supplierPage);
     await catalog.open();
-    await expect(supplierPage.getByText(/products \(\d+\)/i)).toBeVisible();
+    // The count line changed from "Products (n)" to "n products shown · m total" (SupplierCatalog, 02-03/12).
+    await expect(supplierPage.getByText(/^\d+ products shown · \d+ total$/)).toBeVisible();
     await expect(supplierPage.getByRole('table').or(supplierPage.getByText('No products yet.'))).toBeVisible();
   });
 

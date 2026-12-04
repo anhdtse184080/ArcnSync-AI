@@ -5,12 +5,14 @@ export class SupplierCatalogPage {
   async open(): Promise<void> {
     await this.page.goto('/supplier-catalog');
     await expect(this.page.getByRole('heading', { name: /products/i }).first()).toBeVisible();
+    await expect(this.page.getByRole('heading', { name: 'Product catalog' })).toBeVisible();
   }
   async search(query: string): Promise<Locator> {
     await this.page.getByRole('textbox', { name: /search by name or sku/i }).fill(query);
-    const cell = this.page.getByRole('cell', { name: query, exact: true }).first();
-    await expect(cell).toBeVisible();
-    return cell;
+    // The product cell now also shows the block code under the name, so match the row's name button.
+    const row = this.page.getByRole('row').filter({ has: this.page.getByRole('button', { name: query, exact: true }) }).first();
+    await expect(row).toBeVisible();
+    return row;
   }
 }
 
@@ -26,7 +28,8 @@ export class SupplierProductFormPage {
   }
   name(): Locator { return this.page.getByLabel('Product name'); }
   sku(): Locator { return this.page.getByLabel('SKU'); }
-  price(): Locator { return this.page.getByLabel('Price (VND)'); }
+  // The label text is now "Price*" (unit moved to its own field); match the spinbutton's accessible name.
+  price(): Locator { return this.page.getByRole('spinbutton', { name: 'Price', exact: true }); }
   async save(create: boolean): Promise<void> {
     await this.page.getByRole('button', { name: create ? 'Create product' : 'Save changes' }).click();
   }
@@ -56,9 +59,10 @@ export class AdminProductsPage {
   }
   async search(query: string): Promise<Locator> {
     await this.page.getByRole('textbox', { name: 'Search products' }).fill(query);
-    const cell = this.page.getByRole('cell', { name: query, exact: true }).first();
-    await expect(cell).toBeVisible();
-    return cell;
+    // The product cell shows more than the name (image, supplier details), so match the row by text.
+    const row = this.page.getByRole('row').filter({ hasText: query }).first();
+    await expect(row).toBeVisible();
+    return row;
   }
 }
 

@@ -41,6 +41,12 @@ function logImapFailure(stage: string, folder: string | undefined, error: unknow
   }));
 }
 
+/**
+ * The BE sends e-mail inside the request (SMTP to Gmail), so register, forgot-password and the
+ * site-survey steps that notify someone take 8-10 s locally. UI waits after those actions use this.
+ */
+export const MAIL_ACTION_TIMEOUT = 30_000;
+
 export async function checkImapConnection(): Promise<void> {
   const client = createClient();
   try {

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { apiGet, injectSession, loginApi, type LoginResult } from '../support/api.js';
 import { env, timestampName } from '../support/env.js';
+import { MAIL_ACTION_TIMEOUT } from '../support/mail.js';
 import { ProjectPage } from '../pages/project.page.js';
 
 type SurveyStatus = 'REQUESTED' | 'SCHEDULED' | 'SUBMITTED' | 'REJECTED' | 'CONFIRMED' | 'CANCELLED';
@@ -25,7 +26,7 @@ async function requestApi(method: string, endpoint: string, token: string, body?
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(MAIL_ACTION_TIMEOUT),
   });
 }
 
@@ -88,7 +89,7 @@ async function uploadPhoto(floorId: string, designerToken: string): Promise<void
   form.append('files', new Blob([bytes], { type: 'image/png' }), 'survey-photo.png');
   const response = await fetch(new URL(`/site-survey-floors/${floorId}/photos`, env.apiURL), {
     method: 'POST', headers: { Authorization: `Bearer ${designerToken}` }, body: form,
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(MAIL_ACTION_TIMEOUT),
   });
   if (!response.ok) {
     let code = 'UNKNOWN';
@@ -164,6 +165,8 @@ test.describe('Project + site survey @phase2', () => {
 
   test.beforeEach(async ({}, testInfo: TestInfo) => {
     testStartedAt = Date.now();
+    // The API set-up below chains several mail-sending calls; give hook + test room beyond the 60 s default.
+    testInfo.setTimeout(180_000);
     console.log(`[phase2 test start ${new Date(testStartedAt).toISOString()}] ${testInfo.title}`);
     if (!projectId) throw new Error('Shared project was not initialized in beforeAll.');
 
@@ -199,7 +202,9 @@ test.describe('Project + site survey @phase2', () => {
     if (!owner2Session || process.env.E2E_OWNER2_EMAIL !== OWNER2_EMAIL) {
       throw new Error('Fixed owner2 runtime session is missing; global setup did not prepare owner2fixed.');
     }
-    owner2 = JSON.parse(owner2Session) as LoginResult;
+    // Global setup only proves owner2 is active; its access token can expire before this spec runs
+    // in a long suite, so log in again here for a fresh session.
+    owner2 = await loginApi('homeowner', { email: OWNER2_EMAIL, password: env.homeownerPassword });
     staffContext = await browser.newContext();
     homeownerContext = await browser.newContext();
     designerContext = await browser.newContext();
@@ -219,7 +224,7 @@ test.describe('Project + site survey @phase2', () => {
     const inactiveRegistration = await fetch(new URL('/auth/register', env.apiURL), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fullName: 'E2E-Inactive-Fixed', phone: `092${String(Date.now() % 10_000_000).padStart(7, '0')}`, email: INACTIVE_EMAIL, password: env.homeownerPassword }),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(MAIL_ACTION_TIMEOUT),
     });
     if (inactiveRegistration.status !== 201 && inactiveRegistration.status !== 409) {
       throw new Error(`Register inactivefixed returned HTTP ${inactiveRegistration.status}`);
@@ -320,6 +325,8 @@ test.describe('Project + site survey @phase2', () => {
   });
 
   test('lead schedules, measures, uploads a real photo and submits through the UI', async () => {
+    // Scheduling and submitting each e-mail the homeowner from inside the request (8-10 s locally).
+    test.setTimeout(120_000);
     const ui = new ProjectPage(designerPage);
     await ui.open(`/designer/projects/${projectId}`);
     const card = await ui.surveyCard();
@@ -327,7 +334,7 @@ test.describe('Project + site survey @phase2', () => {
     surveyId = surveys[0].id;
     await card.getByRole('button', { name: 'Confirm a time' }).click();
     await designerPage.getByRole('button', { name: 'Confirm time', exact: true }).click();
-    await expect(card.getByRole('button', { name: 'Record results' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Record results' })).toBeVisible({ timeout: MAIL_ACTION_TIMEOUT });
     await card.getByRole('button', { name: 'Record results' }).click();
     await designerPage.getByLabel('Building / project name').fill(BUILDING);
     await designerPage.getByLabel('Address').fill('E2E measured address, Ho Chi Minh City');
@@ -337,14 +344,15 @@ test.describe('Project + site survey @phase2', () => {
     await designerPage.getByLabel('Height (mm)').fill('3000');
     await designerPage.getByLabel('Measured area (m²)').fill('82.5');
     await designerPage.getByRole('button', { name: 'Save results' }).click();
-    await expect(card.getByText('E2E living floor')).toBeVisible();
+    // The card now also lists the floor in a "Before you can submit" hint, so target the floor heading.
+    await expect(card.getByRole('heading', { name: 'E2E living floor' })).toBeVisible({ timeout: MAIL_ACTION_TIMEOUT });
     await card.getByRole('button', { name: /Add photos/ }).click();
     await designerPage.locator('input[type="file"]').setInputFiles(PHOTO_PATH);
     await expect(card.getByText('· 1 photo', { exact: true })).toBeVisible({ timeout: 20_000 });
     const submitted = designerPage.waitForResponse((response) => response.url().endsWith(`/site-surveys/${surveyId}/submission`) && response.request().method() === 'POST');
     await card.getByRole('button', { name: 'Submit to homeowner' }).click();
     expect((await submitted).status()).toBe(200);
-    await expect(card.getByText('Waiting for the homeowner to confirm the result.', { exact: true }).first()).toBeVisible();
+    await expect(card.getByText('Waiting for the homeowner to confirm the result.', { exact: true }).first()).toBeVisible({ timeout: MAIL_ACTION_TIMEOUT });
   });
 
   test('homeowner rejects a submitted survey and sees the reason', async () => {
@@ -355,7 +363,7 @@ test.describe('Project + site survey @phase2', () => {
     const rejected = homeownerPage.waitForResponse((response) => response.url().endsWith(`/site-surveys/${surveyId}/rejection`) && response.request().method() === 'POST');
     await homeownerPage.getByRole('button', { name: 'Send back' }).click();
     expect((await rejected).status()).toBe(200);
-    await expect(card.getByText(REJECTION)).toBeVisible();
+    await expect(card.getByText(REJECTION)).toBeVisible({ timeout: MAIL_ACTION_TIMEOUT });
   });
 
   test('homeowner confirms a submitted survey and sees the created apartment and floor @known-bug', async () => {
@@ -372,8 +380,8 @@ test.describe('Project + site survey @phase2', () => {
       console.log(`[known-bug] POST /site-surveys/:id/confirmation HTTP ${confirmation.status()} (${code})`);
     }
     expect(confirmation.status()).toBe(200);
-    await expect(homeownerPage.getByText(BUILDING)).toBeVisible();
-    await expect(homeownerPage.getByText('E2E living floor')).toBeVisible();
+    await expect(homeownerPage.getByText(BUILDING)).toBeVisible({ timeout: MAIL_ACTION_TIMEOUT });
+    await expect(homeownerPage.getByText('E2E living floor').first()).toBeVisible();
     const project = await apiGet(`/projects/${projectId}`, homeowner.accessToken);
     expect(project.status).toBe(200);
     const details = await project.json() as { apartment?: { id: string; floors?: Array<{ name: string }> } | null };

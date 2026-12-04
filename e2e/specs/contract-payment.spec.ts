@@ -3,7 +3,10 @@ import { apiGet, apiPost, injectSession, loginApi, type LoginResult } from '../s
 import { env } from '../support/env.js';
 import { ContractPaymentPage } from '../pages/contract-payment.page.js';
 
-const PROJECT_ID = '09fbcc50-e81a-420e-b633-e27522375458';
+import { NO_CONTRACT_PROJECT_ID } from '../support/seed-ids.js';
+
+// Read-only no-contract checks need a seed-customer project without a contract.
+const PROJECT_ID = NO_CONTRACT_PROJECT_ID;
 const NONEXISTENT_MILESTONE_ID = '00000000-0000-4000-8000-000000000000';
 
 async function loginSeedCustomer(): Promise<LoginResult> {
@@ -52,11 +55,10 @@ test.describe('Contract and payment read-only flows', () => {
     const payments = new ContractPaymentPage(staffPage);
     await payments.openPaymentHistory();
     const empty = payments.paymentHistoryEmptyState();
-    if (await empty.isVisible().catch(() => false)) {
-      await expect(empty).toBeVisible();
-    } else {
-      await expect(staffPage.getByRole('table')).toBeVisible();
-    }
+    const table = staffPage.getByRole('table');
+    // Wait for the list to finish loading; checking isVisible() once raced the request.
+    await expect(empty.or(table).first()).toBeVisible();
+    if (!(await empty.isVisible())) await expect(table).toBeVisible();
   });
 
   test('Customer sees the seeded project payment page and its no-contract state', async () => {

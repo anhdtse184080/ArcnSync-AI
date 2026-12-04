@@ -11,7 +11,8 @@ export class ChatAiPage {
   async startConversation(): Promise<void> {
     const input = this.page.getByLabel(/ask the project ai/i);
     if (!(await input.isVisible().catch(() => false))) {
-      await this.page.getByRole('button', { name: /new chat|start a conversation/i }).click();
+      // The page shows both a header "New chat" button and an empty-state "Start a conversation" button.
+      await this.page.getByRole('button', { name: /new chat|start a conversation/i }).first().click();
     }
     await expect(input).toBeVisible();
   }

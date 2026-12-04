@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { AuthPage } from '../pages/auth.page.js';
 import { env, credentials, nextAlias, timestampName, type TestRole } from '../support/env.js';
 import { apiPost } from '../support/api.js';
-import { waitForOtp } from '../support/mail.js';
+import { MAIL_ACTION_TIMEOUT, waitForOtp } from '../support/mail.js';
 
 const destinations: Record<TestRole, string> = {
   homeowner: '/', staff: '/', designer: '/', supplier: '/', admin: '/admin-dashboard',
@@ -100,7 +100,7 @@ test('signup, wrong OTP and email OTP activation', async ({ page }) => {
   const sentAt = new Date();
   const auth = new AuthPage(page);
   await auth.signup({ fullName: timestampName(), email: alias, phone: `090${String(Date.now() % 10_000_000).padStart(7, '0')}`, password: 'E2e@Test12345' });
-  await expect(page).toHaveURL(/\/verify-otp$/);
+  await expect(page).toHaveURL(/\/verify-otp$/, { timeout: MAIL_ACTION_TIMEOUT });
   await expect(page.getByTestId('verify-otp-form')).toBeVisible();
 
   const resendButton = page.getByTestId('resend-otp');
@@ -127,7 +127,7 @@ test('forgot and reset password only for a fresh Gmail alias', async ({ page }) 
   const auth = new AuthPage(page);
   const registeredAt = new Date();
   await auth.signup({ fullName: timestampName(), email: alias, phone: `090${String(Date.now() % 10_000_000).padStart(7, '0')}`, password: pass });
-  await expect(page).toHaveURL(/\/verify-otp$/);
+  await expect(page).toHaveURL(/\/verify-otp$/, { timeout: MAIL_ACTION_TIMEOUT });
   const activationOtp = await waitForOtp(alias, registeredAt);
   await page.locator('#verify-otp').fill(activationOtp);
   await page.getByRole('button', { name: 'Verify' }).click();
@@ -137,14 +137,14 @@ test('forgot and reset password only for a fresh Gmail alias', async ({ page }) 
   await page.goto('/forgot-password');
   await page.locator('#forgot-email').fill(alias);
   await page.getByRole('button', { name: 'Send OTP' }).click();
-  await expect(page.getByRole('status')).toContainText('If an account exists');
-  await expect(page).toHaveURL(/\/reset-password$/, { timeout: 5_000 });
+  await expect(page.getByRole('status')).toContainText('If an account exists', { timeout: MAIL_ACTION_TIMEOUT });
+  await expect(page).toHaveURL(/\/reset-password$/, { timeout: MAIL_ACTION_TIMEOUT });
   const resetOtp = await waitForOtp(alias, requestAt);
   await page.locator('#reset-otp').fill(resetOtp);
   await page.locator('#reset-new-password').fill('E2e@Changed123');
   await page.locator('#reset-confirm-password').fill('E2e@Changed123');
   await page.getByRole('button', { name: 'Reset Password' }).click();
-  await expect(page).toHaveURL(/\/login$/, { timeout: 5_000 });
+  await expect(page).toHaveURL(/\/login$/, { timeout: MAIL_ACTION_TIMEOUT });
   await auth.login(alias, 'E2e@Changed123');
   await expect(page).toHaveURL(/\/$/);
 });
