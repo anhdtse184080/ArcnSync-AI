@@ -9,7 +9,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { ApiError, fetchBlobUrl } from '@/services/authService';
 import { t } from '@/i18n';
 import { designApi } from './designApi';
-import { isApiModelPath } from './logic';
+import { fitLightModel, isApiModelPath } from './logic';
 import { ceilingHeight, MAX_ZOOM, MIN_ZOOM, STAGE_BG, wheelFactor } from './view';
 import type { ClickPoint } from './Plan2D';
 import type { DesignElement, Opening, Pt, VersionFloor } from './types';
@@ -424,12 +424,22 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
       pending.then((gltf) => {
         if (!alive()) return;
         const model = gltf.scene.clone(true);
-        const mb = new THREE.Box3().setFromObject(model);
-        const ms = mb.getSize(new THREE.Vector3());
-        model.scale.set(w / (ms.x || 1), h / (ms.y || 1), d / (ms.z || 1));
-        const fit = new THREE.Box3().setFromObject(model);
-        const fc = fit.getCenter(new THREE.Vector3());
-        model.position.set(-fc.x, -fit.min.y, -fc.z);
+        if (e.element_type === 'LIGHTING') {
+          // a light keeps its proportions: stretched to the footprint, a downlight became a slab
+          model.position.set(0, 0, 0);
+          model.scale.setScalar(1);
+          const mb = new THREE.Box3().setFromObject(model);
+          const fit = fitLightModel(mb.min, mb.max, { w, h, d }, mountOverride(e) == null ? 'ceiling' : 'wall');
+          model.scale.setScalar(fit.scale);
+          model.position.set(fit.x, fit.y, fit.z);
+        } else {
+          const mb = new THREE.Box3().setFromObject(model);
+          const ms = mb.getSize(new THREE.Vector3());
+          model.scale.set(w / (ms.x || 1), h / (ms.y || 1), d / (ms.z || 1));
+          const fit = new THREE.Box3().setFromObject(model);
+          const fc = fit.getCenter(new THREE.Vector3());
+          model.position.set(-fc.x, -fit.min.y, -fc.z);
+        }
         model.traverse(castsShadow);
         item.remove(ph);
         disposeOwn(ph);

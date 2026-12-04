@@ -1,11 +1,11 @@
 import { apiRequest, apiUpload, getCurrentUser } from '@/services/authService';
 import { projectApi } from '@/features/projects/projectApi';
-import { uploadFloorRefs } from './logic';
+import { lightHeightMm, uploadFloorRefs } from './logic';
 import { editsBody, roomDraftBody } from './payloads';
 import type { SaveEditsInput } from './payloads';
 import type {
   Comment, CommentReply, ComparedElement, DesignElement, DesignVersion, DraftProduct, DraftLastUpload, DraftLayoutChange, LayoutMerge, ElementRef, Opening, Product, ProductOption,
-  Project, RevisionLimit, Role, RoomDraft, RoomDraftInput, RoomDraftUploadResult, SceneJson, UploadInput, VersionComparison, VersionFloor, VersionSummary, VersionType, Viewer,
+  Project, RevisionLimit, Role, RoomDraft, RoomDraftInput, RoomDraftUploadResult, SceneJson, UploadIgnoredChange, UploadInput, VersionComparison, VersionFloor, VersionSummary, VersionType, Viewer,
 } from './types';
 
 export interface DesignApi {
@@ -13,7 +13,8 @@ export interface DesignApi {
   getProject(projectId: string): Promise<Project>;
   listVersions(projectId: string, versionType: VersionType): Promise<{ items: VersionSummary[]; revisionLimit: RevisionLimit }>;
   getVersion(versionId: string): Promise<DesignVersion>;
-  uploadDxf(projectId: string, input: UploadInput): Promise<DesignVersion>;
+  /** ignored_changes: changes inside rooms assigned to Members, left out of the version (their drafts stay as they are). */
+  uploadDxf(projectId: string, input: UploadInput): Promise<DesignVersion & { ignored_changes: UploadIgnoredChange[] }>;
   listComments(versionId: string): Promise<Comment[]>;
   /** proposed_product_id: homeowner only, on an item comment at Products (else 422 INVALID_PROPOSED_PRODUCT). */
   createComment(versionId: string, input: { content: string; floor_id: string | null; design_element_id: string | null; pin_position: { x: number; y: number } | null; proposed_product_id?: string | null }): Promise<void>;
@@ -24,6 +25,8 @@ export interface DesignApi {
   requestChanges(versionId: string, content: string): Promise<void>;
   /** Duyệt layout hoặc sản phẩm (theo loại version). Trả bản đã duyệt. */
   approve(versionId: string): Promise<VersionSummary>;
+  /** Homeowner at Products goes back to this layout: a new LAYOUT_2D, the project back IN_DESIGN, every 3D version SUPERSEDED. */
+  reopenLayout(versionId: string, reason: string): Promise<VersionSummary>;
   listProductOptions(elementId: string): Promise<ProductOption[]>;
   /** choose_all_remaining: món chưa chọn giữ model hiện tại (sản phẩm có block_code trùng tên block). */
   saveEdits(versionId: string, input: SaveEditsInput): Promise<DesignVersion & { skipped_room_ids: string[]; layout_merge: LayoutMerge | null }>;
@@ -74,7 +77,8 @@ const product = (p: Raw, id: string): Product => ({
 const element = (e: Raw): DesignElement => ({
   id: e.id, floor_id: e.floorId, room_id: e.roomId ?? null, dxf_handle: e.dxfHandle, block_name: e.blockName, name: e.name, element_type: e.elementType,
   category: e.category, default_model_url: e.defaultModelUrl, position: e.position,
-  width_mm: e.widthMm ?? 500, depth_mm: e.depthMm ?? 500, height_mm: e.heightMm ?? 800,
+  // a light with no height would be 800 mm tall: its selection box towered over it
+  width_mm: e.widthMm ?? 500, depth_mm: e.depthMm ?? 500, height_mm: e.heightMm ?? (e.elementType === 'LIGHTING' ? lightHeightMm(e.widthMm, e.depthMm) : 800),
   overrides: e.overrides, choice: e.choice,
   product: e.selection ? product(e.selection, e.selection.productId) : null,
   line_total: e.selection?.lineTotal ?? null,
@@ -117,6 +121,9 @@ const layoutChange = (c: Raw): DraftLayoutChange => ({
 });
 const accepted = (a: Raw) => ({ op: a.op, handle: a.handle ?? null, block_name: a.blockName, room_id: a.roomId, room_name: a.roomName });
 const ignored = (i: Raw) => ({ handle: i.handle ?? null, block_name: i.blockName ?? null, room_name: i.roomName ?? null, reason: i.reason });
+const ignoredChange = (c: Raw): UploadIgnoredChange => ({
+  floor_id: c.floorId, room_id: c.roomId, room_name: c.roomName ?? '', block_name: c.blockName ?? '', op: c.op, reason: c.reason ?? '',
+});
 const lastUpload = (u: Raw): DraftLastUpload => ({
   uploaded_at: u.uploadedAt, file_name: u.fileName, accepted: (u.accepted ?? []).map(accepted), ignored: (u.ignored ?? []).map(ignored),
 });
@@ -156,7 +163,8 @@ export const designApi: DesignApi = {
     form.append('floors', JSON.stringify(uploadFloorRefs(input.files.map((f) => ({ ...f, key: f.name })))));
     if (input.addressed_comment_ids.length) form.append('addressedCommentIds', JSON.stringify(input.addressed_comment_ids));
     for (const f of input.files) form.append('files', f.file, f.file.name);
-    return detail(await apiRequest<Raw>(`/projects/${projectId}/design-versions`, { method: 'POST', body: form }));
+    const v = await apiRequest<Raw>(`/projects/${projectId}/design-versions`, { method: 'POST', body: form });
+    return { ...detail(v), ignored_changes: (v.ignoredChanges ?? []).map(ignoredChange) };
   },
   listComments: async (versionId) => (await apiRequest<Raw>(`/design-versions/${versionId}/comments`)).items.map(comment),
   async createComment(versionId, c) {
@@ -175,6 +183,7 @@ export const designApi: DesignApi = {
   async reopenComment(id, text, viewVersionId) { await apiRequest(`/comments/${id}/status${qs({ viewVersionId })}`, post({ action: 'REOPEN', reply: text }, 'PATCH')); },
   async requestChanges(id, content) { await apiRequest(`/design-versions/${id}/revision-requests`, post({ content })); },
   approve: async (id) => summary(await apiRequest<Raw>(`/design-versions/${id}/approval`, { method: 'POST' })),
+  reopenLayout: async (id, reason) => summary(await apiRequest<Raw>(`/design-versions/${id}/layout-reopening`, post({ reason }))),
   async listProductOptions(elementId) {
     const r = await apiRequest<Raw>(`/design-elements/${elementId}/product-options?limit=100`);
     return r.items.map((o: Raw): ProductOption => ({ ...product(o, o.id), fit: o.fit, current: o.current }));

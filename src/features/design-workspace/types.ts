@@ -332,6 +332,19 @@ export interface UploadFloor {
   file: File;
 }
 
+/**
+ * A change in the Lead's uploaded DXF that did not reach the new version: it is inside a room assigned to a Member,
+ * whose draft stays as it is.
+ */
+export interface UploadIgnoredChange {
+  floor_id: string;
+  room_id: string;
+  room_name: string;
+  block_name: string;
+  op: LayoutOp;
+  reason: string;
+}
+
 export interface UploadInput {
   title: string;
   revision_type: RevisionType | null;

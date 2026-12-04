@@ -116,8 +116,11 @@ export const RoomAssignmentsTab: React.FC<RoomAssignmentsTabProps> = ({ projectI
     .map((room) => ({ room, value: (draft[room.roomId] ?? '').trim() }))
     .filter(({ room, value }) => value !== room.designerId)
     .map(({ room, value }) => ({ roomId: room.roomId, designerId: value ? value : null }));
-  // Moving a room off its designer discards that room's unmerged drafts: confirm first.
-  const discardsDrafts = changes.some((c) => !!rows.find((r) => r.roomId === c.roomId)?.designerId);
+  // Moving a room off its designer: confirm first. Given to another designer, its unmerged drafts are discarded;
+  // unassigned, they move to the Lead.
+  const movedOff = changes.filter((c) => !!rows.find((r) => r.roomId === c.roomId)?.designerId);
+  const discardsDrafts = movedOff.length > 0;
+  const onlyUnassign = movedOff.every((c) => c.designerId === null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const save = async () => {
@@ -152,7 +155,7 @@ export const RoomAssignmentsTab: React.FC<RoomAssignmentsTabProps> = ({ projectI
             </>
           )}
         >
-          <p className="text-sm text-slate-600">{t('projectDetail.roomAssign.confirmBody')}</p>
+          <p className="text-sm text-slate-600">{t(onlyUnassign ? 'projectDetail.roomAssign.confirmBodyUnassign' : 'projectDetail.roomAssign.confirmBody')}</p>
         </Modal>
       )}
 

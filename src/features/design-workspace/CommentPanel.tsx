@@ -26,6 +26,8 @@ interface Props {
   /** Member: mark a thread as handled in their draft, a hint for the Lead. */
   draftTick?: { can: (x: CommentThread) => boolean; checked: (x: CommentThread) => boolean; onToggle: (x: CommentThread, on: boolean) => void };
   allow: { comment: boolean; reply: boolean; respond: boolean; address: boolean };
+  /** The conversation is closed (an approved layout): this line takes the composer's place. */
+  closedNote?: string;
   onAddress: (id: string) => Promise<void>;
   onCreate: (text: string) => Promise<boolean>;
   onReply: (id: string, text: string) => Promise<void>;
@@ -220,7 +222,9 @@ export function CommentPanel(p: Props) {
         })}
       </ul>
 
-      {p.allow.comment && (
+      {p.closedNote ? (
+        <p role="status" className="shrink-0 border-t border-line bg-surface px-4 py-3 text-xs text-ink-2">{p.closedNote}</p>
+      ) : p.allow.comment && (
         <div className="shrink-0 border-t border-line bg-surface px-4 py-3">
           <p className="mb-1.5 truncate text-xs font-medium text-ink-2">{t('comments.forGeneral')}</p>
           <Composer compact hint={t('comments.hint')} placeholder={p.composerPlaceholder} onSend={p.onCreate} />

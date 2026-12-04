@@ -1,7 +1,7 @@
 import { errorText, formatDateTime, formatMoney, t } from '../../i18n/index.ts';
 import { sumMoney } from './rooms.ts';
 import type { DesignerOption, ProjectTeam } from '../projects/projectApi';
-import type { Comment, CommentReply, CommentTarget, DesignElement, DesignVersion, Product, Project, ProjectRole, Role, RoomDraft, VersionSummary } from './types';
+import type { Comment, CommentReply, CommentTarget, DesignElement, DesignVersion, Floor, Product, Project, ProjectRole, Role, RoomDraft, VersionSummary } from './types';
 import type { PaymentMilestoneResponse } from '../projects/services/contractsApi';
 
 /** Money and time formatting live in src/i18n; re-exported for the workspace components. */
@@ -37,15 +37,70 @@ export const compareCandidates = <T extends Pick<VersionSummary, 'id' | 'version
 export const pickCompareTarget = <T extends Pick<VersionSummary, 'id' | 'version_no'>>(candidates: readonly T[], current: Pick<VersionSummary, 'version_no'>, wanted: string | null): T | null =>
   candidates.find((v) => v.id === wanted) ?? candidates.find((v) => v.version_no < current.version_no) ?? candidates[0] ?? null;
 
+const LIGHT_SIZE_MM = 300;
+/** Height of a light the backend gives none for: as tall as it is narrow (min of width and depth), 300 mm when neither is known. */
+export const lightHeightMm = (widthMm: number | null | undefined, depthMm: number | null | undefined) => {
+  const known = [widthMm, depthMm].filter((v): v is number => typeof v === 'number' && v > 0);
+  return known.length ? Math.min(...known) : LIGHT_SIZE_MM;
+};
+
+type Vec3 = { x: number; y: number; z: number };
+/**
+ * Puts a light's model in its frame (w × h × d metres, item origin at the bottom centre) without stretching it: one scale
+ * for all three axes, the largest that fits. Centred in x/z. A ceiling light hangs with its top at the top of the frame
+ * (the ceiling); a light with a mount height (wall light) has its centre at the item origin, the mount height.
+ * min/max: the model's bounds at scale 1. Returns the scale and the model's position inside the item.
+ */
+export function fitLightModel(min: Vec3, max: Vec3, frame: { w: number; h: number; d: number }, hang: 'ceiling' | 'wall') {
+  const ratios = [[frame.w, max.x - min.x], [frame.h, max.y - min.y], [frame.d, max.z - min.z]]
+    .filter(([, size]) => size > 1e-9).map(([room, size]) => room / size);
+  const s = ratios.length ? Math.min(...ratios) : 1;
+  const mid = (a: number, b: number) => ((a + b) / 2) * s;
+  return {
+    scale: s,
+    x: -mid(min.x, max.x),
+    y: hang === 'ceiling' ? frame.h - max.y * s : -mid(min.y, max.y),
+    z: -mid(min.z, max.z),
+  };
+}
+
 /** Limits of UploadFloorDto in the backend. */
 const FLOOR_HEIGHT_MIN_MM = 2000;
 const FLOOR_HEIGHT_MAX_MM = 10000;
 const NEW_FLOOR_HEIGHT_MM = 3000;
 
-/** A floor row in the Upload dialog: floor_id null = a floor being added. */
-export interface UploadRow<F = unknown> { key: string; floor_id: string | null; level: number; name: string; floor_height_mm: number; file: F | null }
+/** A floor row in the Upload dialog: floor_id null = a floor being added. drawn: the version already has a drawing of it. */
+export interface UploadRow<F = unknown> { key: string; floor_id: string | null; level: number; name: string; floor_height_mm: number; file: F | null; drawn?: boolean }
 export interface UploadRowError { name?: string; level?: string; height?: string; file?: string }
 
+/**
+ * Floors of the Upload dialog: every floor of the home (site survey) plus those of the version, once each, by level.
+ * A floor of the home the version has not drawn yet is an existing floor (sent by id), never a new one: the backend
+ * answers FLOOR_LEVEL_EXISTS to a new floor on a level the home already has.
+ */
+export function uploadFloors(apartment: readonly Floor[], drawn: readonly Floor[]): (Floor & { drawn: boolean })[] {
+  const byId = new Map<string, Floor & { drawn: boolean }>();
+  for (const f of apartment) byId.set(f.id, { id: f.id, level: f.level, name: f.name, floor_height_mm: f.floor_height_mm, drawn: false });
+  for (const f of drawn) byId.set(f.id, { id: f.id, level: f.level, name: f.name, floor_height_mm: f.floor_height_mm, drawn: true });
+  return [...byId.values()].sort((a, b) => a.level - b.level);
+}
+
+/**
+ * Changes the Lead's upload left out (rooms assigned to Members), one group per room, in the order the backend lists
+ * them. Keyed by floor and room id: rooms on different floors may share a name.
+ */
+export function ignoredByRoom<C extends { floor_id: string; room_id: string; room_name: string }>(changes: readonly C[]) {
+  const groups = new Map<string, { floor_id: string; room_id: string; room_name: string; items: C[] }>();
+  for (const c of changes) {
+    const key = `${c.floor_id}|${c.room_id}`;
+    const g = groups.get(key) ?? { floor_id: c.floor_id, room_id: c.room_id, room_name: c.room_name, items: [] };
+    g.items.push(c);
+    groups.set(key, g);
+  }
+  return [...groups.values()];
+}
+
+/** A new floor goes one level above the highest row; the rows hold every floor of the home (uploadFloors). */
 export const newUploadRow = <F,>(rows: readonly UploadRow<F>[]): UploadRow<F> => {
   const level = Math.max(0, ...rows.map((r) => r.level)) + 1;
   return { key: `new-${level}`, floor_id: null, level, name: t('upload.newFloorName', { n: level }), floor_height_mm: NEW_FLOOR_HEIGHT_MM, file: null };
@@ -228,7 +283,9 @@ export type Action =
   /** Throw away a room draft (DELETE room-drafts/:roomId): the Lead any draft, a Member the drafts of their rooms. */
   | 'discardRoomDraft'
   /** Homeowner suggests another product of the same category in an item comment, at Products. */
-  | 'suggestProduct';
+  | 'suggestProduct'
+  /** Homeowner at Products goes back to an earlier layout (POST /design-versions/:id/layout-reopening). */
+  | 'reopenLayout';
 
 export interface CanCtx {
   role: Role;
@@ -267,15 +324,16 @@ export function ignoredReasonText(reason: string, room: string | null, owner?: s
 
 /**
  * Why this version cannot be approved yet, one line each, worded for the viewer.
- * awaitingDesigner: the system-made Products version the Lead has not saved yet. The homeowner gets its own line in the
- * decision block (awaitingNotice) instead; designers and staff read it here.
+ * awaitingDesigner: a system-made version the Lead has not submitted yet (the Products version, or a layout the
+ * homeowner reopened). The homeowner gets its own line in the decision block (awaitingNotice) instead; designers and
+ * staff read it here.
  */
 export function approveBlockers(action: 'approveLayout' | 'approveProducts', { role, openCount = 0, unknownCount = 0, notChosenCount = 0, awaitingDesigner = false }: Pick<CanCtx, 'role' | 'openCount' | 'unknownCount' | 'notChosenCount'> & { awaitingDesigner?: boolean }): string[] {
   const unknown = role !== 'designer' ? t('reasons.unknownCustomer')
     : action === 'approveLayout' ? `${t('reasons.unknownItems', { n: unknownCount })}: ${t('reasons.unknownHint')}`
     : t('reasons.unknownItems', { n: unknownCount });
   return [
-    action === 'approveProducts' && awaitingDesigner && role !== 'homeowner' ? t('reasons.awaitingDesigner') : '',
+    awaitingDesigner && role !== 'homeowner' ? t('reasons.awaitingDesigner') : '',
     openCount ? t('reasons.openComments', { n: openCount }) : '',
     unknownCount ? unknown : '',
     action === 'approveProducts' && notChosenCount ? t('reasons.notChosen', { n: notChosenCount }) : '',
@@ -306,16 +364,22 @@ export function can(action: Action, { role, version, project, projectRole = null
   if (!version) return no;
   const layout = version.version_type === 'LAYOUT_2D', render = version.version_type === 'RENDER_3D';
   const inRoom = roomId != null && assignedRoomIds.includes(roomId);
+  // Backend: CUSTOMER, LAYOUT_2D already approved (or one before it), project at Products (else 422 PROJECT_NOT_IN_PRODUCT_SELECTION).
+  if (action === 'reopenLayout') return customer && layout && project.status === 'PRODUCT_SELECTION' && (version.status === 'APPROVED' || version.status === 'SUPERSEDED') ? yes : no;
   const approving = action === 'approveLayout' || action === 'approveProducts';
   // Out of change rounds the customer may go back and approve an earlier version (backend: SUPERSEDED → APPROVED).
   const earlierApprovable = approving && version.status === 'SUPERSEDED' && revisionsLeft === 0 && project.status === (layout ? 'IN_DESIGN' : 'PRODUCT_SELECTION');
   const locked = closed || (version.status === 'SUPERSEDED' && !earlierApprovable) || version.status === 'APPROVED';
   if (locked) return no;
   const choosing = render && project.status === 'PRODUCT_SELECTION';
-  // Backend 422 VERSION_NOT_SUBMITTED_BY_DESIGNER on approve and on revision requests until the Lead's first save.
-  const awaiting = render && !!version.awaiting_designer;
+  // Backend 422 VERSION_NOT_SUBMITTED_BY_DESIGNER on approve and on revision requests until the Lead's first save
+  // (the system-made Products version, and the layout made when the homeowner reopens it).
+  const awaiting = !!version.awaiting_designer;
   // Room drafts: product swaps at Products; at Layout only the Members' DXF uploads (backend lockDraftableVersion).
-  const drafting = choosing || (layout && project.status === 'IN_DESIGN');
+  const layoutOpen = layout && project.status === 'IN_DESIGN';
+  const drafting = choosing || layoutOpen;
+  // A layout past Layout is closed: no comments, replies or answers (backend 409/422 VERSION_LOCKED).
+  const layoutClosed = layout && !layoutOpen;
   const ctx = { role, openCount, unknownCount, notChosenCount };
   const blocked = (a: 'approveLayout' | 'approveProducts') => {
     const why = approveBlockers(a, ctx);
@@ -325,23 +389,24 @@ export function can(action: Action, { role, version, project, projectRole = null
     case 'upload': return lead && layout && project.status === 'IN_DESIGN' ? yes : no;
     // Backend POST /design-versions/:id/comments: Customer, Designer, Staff of the project (Admin views only).
     case 'comment':
-    case 'reply': return lead || member || customer || role === 'staff' ? yes : no;
-    case 'respond': return customer ? yes : no;
+    case 'reply': return !layoutClosed && (lead || member || customer || role === 'staff') ? yes : no;
+    case 'respond': return customer && !layoutClosed ? yes : no;
     case 'editItems': return lead && choosing ? yes : no;
     case 'reviewDrafts': return lead && drafting ? yes : no;
     case 'takeOverRoom': return lead && choosing && roomOwnedByOther ? yes : no;
     case 'editItem': return choosing && ((lead && !roomOwnedByOther) || (member && inRoom)) ? yes : no;
     case 'saveRoomDraft': return member && choosing && (roomId === undefined || inRoom) ? yes : no;
-    // Backend: newest RENDER_3D in PRODUCT_SELECTION or newest LAYOUT_2D in IN_DESIGN, at least one assigned room (else 403 ROOM_NOT_ASSIGNED).
-    case 'uploadRoomDxf': return member && drafting && assignedRoomIds.length > 0 ? yes : no;
+    // Backend: newest LAYOUT_2D in IN_DESIGN, at least one assigned room (else 403 ROOM_NOT_ASSIGNED). Walls and doors
+    // follow the survey and the layout is locked at Products (422 LAYOUT_LOCKED_IN_PRODUCTS): there only products change.
+    case 'uploadRoomDxf': return member && layoutOpen && assignedRoomIds.length > 0 ? yes : no;
     case 'markRoomReady': return member && drafting && (roomId === undefined || inRoom) ? yes : no;
     // Backend records ADDRESS on the stage's current version: the newest one still awaiting review.
-    case 'addressComment': return lead && (version.status === 'SUBMITTED' || version.status === 'REVISION_REQUESTED') ? yes : no;
+    case 'addressComment': return lead && !layoutClosed && (version.status === 'SUBMITTED' || version.status === 'REVISION_REQUESTED') ? yes : no;
     case 'requestChanges':
       // No button when out of rounds; the decision block says why (workspace.noRoundsLeft).
       if (!customer || !(layout || render) || revisionsLeft === 0 || awaiting) return no;
       return openCount ? yes : { ok: false, reason: t('reasons.commentFirst') };
-    case 'approveLayout': return customer && layout ? blocked('approveLayout') : no;
+    case 'approveLayout': return customer && layout && !awaiting ? blocked('approveLayout') : no;
     case 'approveProducts': return customer && render && !awaiting ? blocked('approveProducts') : no;
     // Backend DELETE room-drafts/:roomId: the draft owner or the Lead, on the newest version (409 VERSION_NOT_CURRENT).
     case 'discardRoomDraft': return drafting && (lead || (member && inRoom)) ? yes : no;
@@ -382,15 +447,17 @@ export const payUrl = (projectId: string, milestoneId: string) =>
 
 /**
  * What the Save dialog shows for Minor / Major.
- * - first: the Lead's first save of the system-made Products version. The backend ignores revisionType and always
- *   records MINOR, even when merging drafts with moved items, and uses no change round.
+ * - first: the Lead's first save of the system-made Products version (RENDER_3D). The backend ignores revisionType and
+ *   always records MINOR, even when merging drafts with moved items, and uses no change round.
  * - layoutMajor: merging moved items always makes a Major version.
  * - pick: the Lead chooses.
+ * A LAYOUT_2D the homeowner reopened is also awaiting_designer, but it is no 'first': it follows the normal rules, and
+ * the designer decides whether the change uses a Major round.
  */
-export const revisionMode = (version: { awaiting_designer?: boolean } | null, mergingLayout: boolean): 'first' | 'layoutMajor' | 'pick' =>
-  version?.awaiting_designer ? 'first' : mergingLayout ? 'layoutMajor' : 'pick';
+export const revisionMode = (version: { awaiting_designer?: boolean; version_type: string } | null, mergingLayout: boolean): 'first' | 'layoutMajor' | 'pick' =>
+  version?.awaiting_designer && version.version_type === 'RENDER_3D' ? 'first' : mergingLayout ? 'layoutMajor' : 'pick';
 
-/** The homeowner's line in the decision block while the designer has not submitted the products yet. */
+/** The homeowner's line in the decision block while the designer has not submitted the version yet (Products, or a reopened layout). */
 export const awaitingNotice = (role: Role, version: { awaiting_designer?: boolean } | null) =>
   role === 'homeowner' && !!version?.awaiting_designer ? t('workspace.awaitingDesigner') : null;
 

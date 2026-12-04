@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { KeyboardEvent } from 'react';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Box, Image as ImageIcon, Info, PanelLeftOpen, Sparkles, Upload, X } from 'lucide-react';
-import { Avatar, Banner, Button, ErrorState, Field, Input, Modal, Skeleton, StatusChip, Textarea, Z, avatarLabels } from '@/components/ui';
+import { Avatar, Banner, Button, ErrorState, Field, Input, Modal, Skeleton, StatusChip, Textarea, Z, avatarLabels, toast } from '@/components/ui';
 import { downloadFile, revokeBlobUrls } from '@/services/authService';
 import { errorText, formatDate, formatDateTime, formatMoney, isNetworkError, milestoneUnpaidText, t } from '@/i18n';
 import { getProjectContract } from '@/features/projects/services/contractsApi';
@@ -11,7 +11,7 @@ import { milestoneClear } from '@/features/quotations/handoverRules';
 import { projectApi } from '@/features/projects/projectApi';
 import { useProjectConcepts } from '@/features/concepts/useProjectConcepts';
 import { designApi } from './designApi';
-import { approveBlockers, awaitingNotice, can, CLEAR_CANVAS, discardErrorText, draftAddressedNotes, revisionMode, commentPlaceholder, commentThreads, compareCandidates, newUploadRow, pickCompareTarget, resolveProjectRole, isOffTeam, uploadRowErrors, elementName, formatTime, latestVersion, targetInVersion, versionLabel, isNotChosenItem, isUnknownItem, pinPoint, pinsToShow, isAutoApproved, paymentState, payUrl, reviewDue, stageMilestone } from './logic';
+import { approveBlockers, awaitingNotice, can, CLEAR_CANVAS, discardErrorText, draftAddressedNotes, revisionMode, commentPlaceholder, commentThreads, compareCandidates, newUploadRow, pickCompareTarget, resolveProjectRole, isOffTeam, ignoredByRoom, uploadFloors, uploadRowErrors, elementName, formatTime, latestVersion, targetInVersion, versionLabel, isNotChosenItem, isUnknownItem, pinPoint, pinsToShow, isAutoApproved, paymentState, payUrl, reviewDue, stageMilestone } from './logic';
 import type { Action, CanvasUi, CommentThread, UploadRow } from './logic';
 import { NotOnTeam } from '@/features/projects/NotOnTeam';
 import { CommentPanel, ProposalChip } from './CommentPanel';
@@ -31,7 +31,7 @@ import { CommentHint, QuickComment } from './QuickComment';
 import { ProjectInfoDrawer } from './ProjectInfoDrawer';
 import { RoomOwnerMenu } from './RoomOwnerMenu';
 import { ChangeSummary, MemberDraftBar, RoomDraftsBlock } from './RoomDraftBars';
-import { IgnoredList, MemberDxfUploadDialog, UploadResultModal } from './MemberDxfUpload';
+import { IgnoredList, MemberDxfUploadDialog, OpTag, UploadResultModal } from './MemberDxfUpload';
 import { useRoomWork } from './useRoomWork';
 import { AiComboPanel } from './AiComboPanel';
 import type { ComboPreview, ComboStart } from './AiComboPanel';
@@ -44,7 +44,7 @@ import { applyLayout, draftChangeCount, draftPatches, droppedItemNames, foldOwnD
 import type { ChangeLine, MemberDraftRow, Patches } from './roomDrafts';
 import { boxOf, elementRoom, floorRooms, roomAt } from './rooms';
 import type { RoomInfo } from './rooms';
-import type { AcceptedLayoutChange, Comment, CommentTarget, DesignElement, DesignVersion, Floor, IgnoredLayoutChange, Project, ProductOption, RevisionLimit, RevisionType, Role, RoomDraft, VersionSummary, VersionType } from './types';
+import type { AcceptedLayoutChange, Comment, CommentTarget, DesignElement, DesignVersion, Floor, IgnoredLayoutChange, Project, ProductOption, RevisionLimit, RevisionType, Role, RoomDraft, UploadIgnoredChange, VersionSummary, VersionType } from './types';
 
 /** Workspace steps (steps.workspace): Concept, Layout, Products, Quotation, Approved. Completed = all done. */
 const STEP_OF: Partial<Record<Project['status'], number>> = { IN_DESIGN: 1, PRODUCT_SELECTION: 2, QUOTING: 3, COMPLETED: 5 };
@@ -132,13 +132,14 @@ function AddressedPicker({ threads, value, onChange, invalid = [] }: { threads: 
 }
 
 function UploadDialog({ floors, first, latest, limit, major, wallHeight, threads, onClose, onDone, projectId }: {
-  floors: Floor[]; first: boolean; latest: boolean; limit: RevisionLimit | null; major: { ok: boolean; reason?: string }; wallHeight: number;
+  /** Every floor of the home; drawn = the version has a drawing of it (uploadFloors). */
+  floors: (Floor & { drawn: boolean })[]; first: boolean; latest: boolean; limit: RevisionLimit | null; major: { ok: boolean; reason?: string }; wallHeight: number;
   threads: Comment[]; projectId: string; onClose: () => void;
   /** addedLevel: the last floor this upload created, to open it next. */
   onDone: (v: DesignVersion, addedLevel: number | null) => void;
 }) {
   const [rows, setRows] = useState<UploadRow<File>[]>(() => [...floors].sort((a, b) => a.level - b.level)
-    .map((f) => ({ key: f.id, floor_id: f.id, level: f.level, name: f.name, floor_height_mm: f.floor_height_mm, file: null })));
+    .map((f) => ({ key: f.id, floor_id: f.id, level: f.level, name: f.name, floor_height_mm: f.floor_height_mm, file: null, drawn: f.drawn })));
   const [title, setTitle] = useState(first ? t('upload.firstTitle') : '');
   const [revision, setRevision] = useState<RevisionType>('MINOR');
   const [wall, setWall] = useState(wallHeight);
@@ -150,6 +151,8 @@ function UploadDialog({ floors, first, latest, limit, major, wallHeight, threads
   const [busy, setBusy] = useState(false);
   // A missing file is only reported after trying to submit: a new row always starts without one.
   const [tried, setTried] = useState(false);
+  /** Made, but changes in rooms assigned to Members were left out: shown before the new version opens. */
+  const [result, setResult] = useState<{ version: DesignVersion; addedLevel: number | null; ignored: UploadIgnoredChange[] } | null>(null);
   const rowErrors = uploadRowErrors(rows);
   const addFloor = () => setRows([...rows, newUploadRow(rows)]);
   const submit = async () => {
@@ -161,10 +164,45 @@ function UploadDialog({ floors, first, latest, limit, major, wallHeight, threads
     if (!list.length) return setError(t('upload.errNoFile'));
     setBusy(true);
     try {
-      const v = await designApi.uploadDxf(projectId, { title: title.trim(), revision_type: first ? null : revision, wall_height_m: wall, files: list, addressed_comment_ids: ticked });
-      onDone(v, list.filter((r) => !r.floor_id).at(-1)?.level ?? null);
-    } catch (e) { setError(errorText(e)); setConceptMissing((e as { code?: string }).code === 'CONCEPT_NOT_APPROVED'); setBusy(false); }
+      const { ignored_changes: ignored, ...v } = await designApi.uploadDxf(projectId, { title: title.trim(), revision_type: first ? null : revision, wall_height_m: wall, files: list, addressed_comment_ids: ticked });
+      const addedLevel = list.filter((r) => !r.floor_id).at(-1)?.level ?? null;
+      if (ignored.length) { setResult({ version: v, addedLevel, ignored }); setBusy(false); return; }
+      onDone(v, addedLevel);
+    } catch (e) {
+      // walls or doors moved away from the survey: name the floor when the backend says which one
+      const err = e as { code?: string; details?: { floorId?: string } };
+      const on = err.code === 'STRUCTURE_CHANGED' ? rows.find((r) => r.floor_id && r.floor_id === err.details?.floorId)?.name : undefined;
+      setError(on ? t('upload.onFloor', { floor: on, message: errorText(e) }) : errorText(e));
+      setConceptMissing((e as { code?: string }).code === 'CONCEPT_NOT_APPROVED'); setBusy(false); }
   };
+  if (result) {
+    // the version exists either way: any way out of this dialog opens it
+    const finish = () => onDone(result.version, result.addedLevel);
+    const floorName = (id: string) => (rows.length > 1 ? result.version.floors.find((f) => f.id === id)?.name ?? rows.find((r) => r.floor_id === id)?.name : undefined);
+    return (
+      <Modal title={t('upload.resultTitle')} size="md" onClose={finish} footer={<Button variant="primary" autoFocus onClick={finish}>{t('common.ok')}</Button>}>
+        <p className="text-[13px] text-ink-2">{t('upload.ignoredIntro', { version: result.version.label, n: result.ignored.length })}</p>
+        <div className="mt-3 space-y-2">
+          {ignoredByRoom(result.ignored).map((g) => {
+            const floor = floorName(g.floor_id);
+            return (
+              <div key={`${g.floor_id}|${g.room_id}`} className="rounded-lg border border-line">
+                <p className="border-b border-line bg-canvas px-2.5 py-1.5 text-xs font-semibold text-ink-2">{floor ? `${floor} · ${g.room_name}` : g.room_name}</p>
+                <ul className="divide-y divide-line">
+                  {g.items.map((c, i) => (
+                    <li key={`${c.op}-${c.block_name}-${i}`} className="flex items-center justify-between gap-3 px-2.5 py-2">
+                      <span className="min-w-0 truncate text-[13px] text-ink">{c.block_name}</span>
+                      <OpTag op={c.op} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      </Modal>
+    );
+  }
   return (
     <Modal title={t('upload.title')} size="md" onClose={onClose} footer={<>
       <Button onClick={onClose}>{t('common.cancel')}</Button>
@@ -193,10 +231,11 @@ function UploadDialog({ floors, first, latest, limit, major, wallHeight, threads
               </div>
               <input type="file" accept=".dxf" aria-label={`DXF ${r.name}`} className="mt-2 block w-full text-xs file:mr-3 file:rounded-md file:border file:border-line-strong file:bg-surface file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-ink-2"
                 onChange={(e) => patch(r.key, { file: e.target.files?.[0] ?? null })} />
-              {r.floor_id && !r.file && <p className="mt-1 text-xs text-subtext">{first ? t('upload.noFileFirst') : t('upload.noFileCopy')}</p>}
+              {r.floor_id && !r.file && <p className="mt-1 text-xs text-subtext">{first || !r.drawn ? t('upload.noFileFirst') : t('upload.noFileCopy')}</p>}
               {tried && rowErrors[r.key]?.file && <p role="alert" className="mt-1 text-xs text-rose-600">{rowErrors[r.key].file}</p>}
             </div>
           ))}
+          <p className="text-xs text-subtext">{t('upload.memberRoomsHint')}</p>
           <Button block onClick={addFloor}>{t('upload.addFloor')}</Button>
         </div>
         <AddressedPicker threads={threads} value={ticked} onChange={setTicked} />
@@ -211,6 +250,7 @@ type Dialog =
   | { kind: 'notice'; title: string; body: string; action?: { label: string; run: () => void } }
   | { kind: 'confirm'; title: string; body: string; label: string; run: () => void; cancelLabel?: string; danger?: boolean }
   | { kind: 'request' }
+  | { kind: 'reopenLayout' }
   | { kind: 'save' }
   | { kind: 'assignUnsaved'; roomId: string; roomName: string; designerId: string; designerName: string; n: number }
   | { kind: 'memberUpload' }
@@ -391,6 +431,9 @@ export function WorkspacePage() {
   const [rightTab, setRightTab] = useState<RightTab>('comments');
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState('');
+  /** Reason for going back to the layout: its own state, so it never mixes with a comment being written. */
+  const [reopenReason, setReopenReason] = useState('');
+  const [reopenError, setReopenError] = useState('');
   const [revision, setRevision] = useState<RevisionType>('MINOR');
   const [chooseAll, setChooseAll] = useState(0);
   const [addressed, setAddressed] = useState<string[]>([]);
@@ -627,14 +670,15 @@ export function WorkspacePage() {
   // At Layout every merge is a layout merge: drafts there only hold DXF changes.
   const mergingLayout = reviewing && (layoutStage || !!summary?.hasLayout || hasLayoutChanges(work.ownDrafts));
   const stageLimit = (version && limits[version.version_type]) ?? null;
-  /** System-made Products version before the Lead's first save: the backend records that save as Minor, whatever it merges. */
+  /** System-made version the Lead has not submitted yet: the Products version, or a layout the homeowner reopened. */
   const awaiting = !!version?.awaiting_designer;
-  const layoutBlocked = mergingLayout && !awaiting && stageLimit?.remaining === 0;
+  /** Only the first save of the Products version is free (Minor, no round); a reopened layout follows the normal rules. */
+  const saveMode = revisionMode(version, mergingLayout);
+  const layoutBlocked = mergingLayout && saveMode !== 'first' && stageLimit?.remaining === 0;
   /** Products: a new version needs the LAYOUT_2D installment paid (backend 422 PREVIOUS_MILESTONE_UNPAID). Not in the contract or cancelled: no block. */
   const awaitingLayoutPayment = version?.version_type === 'RENDER_3D' && !milestoneClear(stageMilestone(milestones, 'LAYOUT_2D')?.status);
   // the unpaid installment comes first: it is what the Lead has to wait for
   const saveBlockedReason = awaitingLayoutPayment ? milestoneUnpaidText('LAYOUT_2D') : layoutBlocked ? t('reasons.noMajorLeft') : undefined;
-  const saveMode = revisionMode(version, mergingLayout);
   /** Comments marked addressed in the drafts this Save merges: the backend marks them itself, so read-only in the dialog. */
   const draftNotes = reviewing ? draftAddressedNotes([...work.readyDrafts, ...work.ownDrafts.filter((d) => draftChangeCount(d) > 0)], openThreads.map((x) => x.root)) : [];
   /** Who has the room of that name, for "in Bedroom 2, assigned to An". A room given to nobody stays with the Lead. */
@@ -772,8 +816,8 @@ export function WorkspacePage() {
       // Offline: keep the screen and whatever was typed. With a dialog open the banner would be hidden behind it.
       if (isNetworkError(e) && !dialog) setError(errorText(e));
       else if (roomConflict(e)) return false;
-      // the comment moved out of the version on screen: show the threads as they are now
-      else if ((e as { code?: string }).code === 'INVALID_VIEW_VERSION') { setNotice(errorText(e)); loadRef.current(); }
+      // the comment moved out of the version on screen, or the layout was approved meanwhile: show the threads as they are now
+      else if (['INVALID_VIEW_VERSION', 'VERSION_LOCKED'].includes((e as { code?: string }).code ?? '')) { setNotice(errorText(e)); loadRef.current(); }
       else if (isStale(e)) setDialog(staleNotice(e));
       else setDialog({ kind: 'notice', title: t('workspace.errorTitle'), body: messageOf(e) });
       return false;
@@ -1004,8 +1048,10 @@ export function WorkspacePage() {
       setDialog({ kind: 'assignUnsaved', roomId, roomName, designerId, designerName: team.find((x) => x.id === designerId)?.name ?? '', n: unsaved });
       return;
     }
-    // the backend deletes the room's draft when it goes to anyone but the Lead
-    if (work.drafts.some((d) => d.room_id === roomId && draftChangeCount(d) > 0)) setDialog({ kind: 'confirm', title: t('team.reassignTitle'), body: t('team.reassignBody'), label: t('team.reassign'), run: go });
+    // Given to another designer, the backend deletes the room's draft; Unassigned moves it to the Lead.
+    if (work.drafts.some((d) => d.room_id === roomId && draftChangeCount(d) > 0)) {
+      setDialog({ kind: 'confirm', title: t('team.reassignTitle'), body: t(designerId ? 'team.reassignBody' : 'team.unassignBody'), label: t('team.reassign'), run: go });
+    }
     else go();
   };
   const ownerMenu = (roomId: string, roomName: string, variant?: 'avatar' | 'link') => {
@@ -1035,7 +1081,7 @@ export function WorkspacePage() {
     });
   };
   /** Floors that hold at least one of the Member's rooms. */
-  const uploadFloors = (version?.floors ?? []).filter((f) => f.scene_json.rooms.some((r) => r.room_id && work.assignedRoomIds.includes(r.room_id)));
+  const memberUploadFloors = (version?.floors ?? []).filter((f) => f.scene_json.rooms.some((r) => r.room_id && work.assignedRoomIds.includes(r.room_id)));
   const downloadFloor = (v: Pick<DesignVersion, 'label' | 'floors'>, id: string | null) => {
     const f = v.floors.find((x) => x.id === id) ?? v.floors[0];
     if (f) downloadFile(f.file_url, `${v.label}-${f.name}.dxf`).catch((e) => setDialog({ kind: 'notice', title: t('workspace.downloadError'), body: errorText(e) }));
@@ -1111,7 +1157,25 @@ export function WorkspacePage() {
     if (isNarrow()) openDrawer('right');
     setDecisionTick((n) => n + 1);
   };
-  const primary = (allow('upload').ok || firstUploadReady) ? (
+  const reopenLayout = async () => {
+    setBusy(true);
+    setReopenError('');
+    try {
+      const v = await designApi.reopenLayout(version!.id, reopenReason.trim());
+      setDialog(null);
+      toast.success(t('workspace.reopenDone'));
+      // a new ?v= reloads the project (back IN_DESIGN, so the stepper is on Layout) and the versions
+      if (v.id !== version!.id) goVersionNow(v.id); else loadRef.current();
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      setReopenError(code === 'PROJECT_NOT_IN_PRODUCT_SELECTION' ? t('workspace.reopenErr') : errorText(e));
+      if (code === 'PROJECT_NOT_IN_PRODUCT_SELECTION') loadRef.current();
+    } finally { setBusy(false); }
+  };
+  const openReopen = () => { setReopenReason(''); setReopenError(''); setDialog({ kind: 'reopenLayout' }); };
+  const primary = allow('reopenLayout').ok ? (
+    <Button size="sm" variant="primary" onClick={openReopen}>{t('workspace.reopenLayout')}</Button>
+  ) : (allow('upload').ok || firstUploadReady) ? (
     <Button size="sm" variant="primary" onClick={() => setUploading(true)}><Upload aria-hidden className="h-4 w-4" />{t('workspace.uploadDxf')}</Button>
   ) : approveVisible && version ? (
     // below 1024px the reasons are in a drawer, so a blocked button still leads to them
@@ -1194,7 +1258,7 @@ export function WorkspacePage() {
   const awaitingLine = readOnly ? null : awaitingNotice(viewer.role, version);
   const showDecision = viewer.role === 'homeowner' && (requestVisible || !!blockers.length || noRoundsLeft || !!due || !!awaitingLine);
   /** Designer and staff read why the homeowner cannot approve yet, next to the bar's primary action. */
-  const awaitingReason = awaiting && !readOnly && viewer.role !== 'homeowner' ? approveBlockers('approveProducts', { role: viewer.role, awaitingDesigner: true })[0] ?? null : null;
+  const awaitingReason = awaiting && !readOnly && viewer.role !== 'homeowner' ? approveBlockers(approveAction ?? 'approveProducts', { role: viewer.role, awaitingDesigner: true })[0] ?? null : null;
 
   return (
     <div className="grid h-dvh grid-rows-[56px_minmax(0,1fr)] overflow-hidden bg-canvas font-sans text-ink">
@@ -1437,6 +1501,7 @@ export function WorkspacePage() {
                       onToggle: (x, on) => work.setTick(x.root.room_id!, x.root.id, on),
                     } : undefined}
                     allow={{ comment: canComment, reply: allow('reply').ok, respond: allow('respond').ok, address: allow('addressComment').ok }}
+                    closedNote={layoutStage && project.status !== 'IN_DESIGN' ? t('comments.layoutClosed') : undefined}
                     onCreate={(content) => postComment({ kind: 'general' }, content)}
                     onAddress={async (id) => { await run(() => designApi.addressComment(id, version.id, version.id)); }}
                     onReply={async (id, content) => { await run(() => designApi.replyComment(version.id, id, content)); }}
@@ -1528,7 +1593,7 @@ export function WorkspacePage() {
           onPick={(p) => patchSelected({ product: p, choice: 'CHOSEN' })} onClose={() => setCatalogOpen(false)} />
       )}
       {uploading && (
-        <UploadDialog projectId={projectId} floors={version?.floors ?? apartmentFloors} first={!layoutVersions.length}
+        <UploadDialog projectId={projectId} floors={uploadFloors(apartmentFloors, version?.floors ?? [])} first={!layoutVersions.length}
           latest={!version || version.id === layoutVersions[0]?.id} limit={limits.LAYOUT_2D ?? null} major={allow('majorRevision')}
           wallHeight={version?.floors[0]?.scene_json.wall_height ?? 2.7}
           threads={openThreads.map((x) => x.root)} onClose={() => setUploading(false)}
@@ -1595,8 +1660,20 @@ export function WorkspacePage() {
           <Textarea autoFocus rows={3} maxLength={2000} value={text} aria-label={t('workspace.requestChanges')} onChange={(e) => setText(e.target.value)} />
         </Modal>
       )}
+      {dialog?.kind === 'reopenLayout' && version && (
+        <Modal title={t('workspace.reopenTitle')} onClose={closeDialog} footer={<>
+          <Button onClick={closeDialog}>{t('common.cancel')}</Button>
+          <Button variant="primary" loading={busy} disabled={!reopenReason.trim()} onClick={reopenLayout}>{t('workspace.reopenConfirm')}</Button>
+        </>}>
+          <p className="mb-3 text-sm text-ink-2">{t('workspace.reopenBody')}</p>
+          <Field label={t('workspace.reopenReason')}>
+            {(f) => <Textarea {...f} autoFocus rows={3} maxLength={2000} value={reopenReason} onChange={(e) => setReopenReason(e.target.value)} />}
+          </Field>
+          {reopenError && <div className="mt-3"><ErrorState message={reopenError} /></div>}
+        </Modal>
+      )}
       {dialog?.kind === 'memberUpload' && version && (
-        <MemberDxfUploadDialog floors={uploadFloors.map((f) => ({ id: f.id, name: f.name }))} multiFloor={version.floors.length > 1}
+        <MemberDxfUploadDialog floors={memberUploadFloors.map((f) => ({ id: f.id, name: f.name }))} multiFloor={version.floors.length > 1}
           initialFloorId={floorId} onClose={closeDialog} onUpload={uploadMemberDxf}
           onDownload={(id) => downloadFloor(version, id)}
           onDownloadLatest={async (id, fl) => {
