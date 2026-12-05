@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Check, Save } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Check, ChevronDown, Save } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ApiError, downloadFile, fetchBlobUrl, revokeBlobUrl } from '@/services/authService';
 import { t } from '@/i18n';
@@ -8,6 +8,18 @@ import { SupplierButton, SupplierCard, SupplierPageFrame } from './SupplierPageF
 
 type FormState = { categoryId: string; sku: string; name: string; description: string; brand: string; material: string; colorName: string; colorCode: string; widthMm: string; depthMm: string; heightMm: string; unit: ProductUnit; price: string; stockStatus: StockStatus; status: 'ACTIVE' | 'INACTIVE' };
 const blank: FormState = { categoryId: '', sku: '', name: '', description: '', brand: '', material: '', colorName: '', colorCode: '', widthMm: '', depthMm: '', heightMm: '', unit: 'PIECE', price: '', stockStatus: 'IN_STOCK', status: 'ACTIVE' };
+const colorOptions = [
+  { name: 'Ivory', code: '#F5F0E6' },
+  { name: 'White', code: '#FFFFFF' },
+  { name: 'Black', code: '#292824' },
+  { name: 'Gray', code: '#858585' },
+  { name: 'Beige', code: '#D8C7A2' },
+  { name: 'Oak', code: '#B96842' },
+  { name: 'Brown', code: '#795548' },
+  { name: 'Sage', code: '#71816A' },
+  { name: 'Blue', code: '#55758A' },
+  { name: 'Gold', code: '#B8903B' },
+];
 const fromProduct = (product: CatalogProduct): FormState => ({ categoryId: product.category.id, sku: product.sku, name: product.name, description: product.description ?? '', brand: product.brand ?? '', material: product.material ?? '', colorName: product.colorName ?? '', colorCode: product.colorCode ?? '', widthMm: product.widthMm == null ? '' : String(product.widthMm), depthMm: product.depthMm == null ? '' : String(product.depthMm), heightMm: product.heightMm == null ? '' : String(product.heightMm), unit: product.unit, price: product.price, stockStatus: product.stockStatus, status: product.status });
 const optionalNumber = (value: string) => value.trim() ? Number(value) : undefined;
 
@@ -26,6 +38,8 @@ export const SupplierProductForm: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [colorMenuOpen, setColorMenuOpen] = useState(false);
+  const colorMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -45,6 +59,14 @@ export const SupplierProductForm: React.FC = () => {
   }, [productId]);
   // The preview above is fetched outside AuthImage: free its cached blob when leaving the form.
   useEffect(() => () => { if (productId) revokeBlobUrl(`/products/${productId}/thumbnail`); }, [productId]);
+  useEffect(() => {
+    if (!colorMenuOpen) return;
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (event.target instanceof Node && !colorMenuRef.current?.contains(event.target)) setColorMenuOpen(false);
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    return () => document.removeEventListener('mousedown', closeOnOutsideClick);
+  }, [colorMenuOpen]);
 
   const update = (key: keyof FormState, value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -90,6 +112,8 @@ export const SupplierProductForm: React.FC = () => {
   };
 
   const field = (key: keyof FormState, type = 'text', required = false, placeholder = '') => <label key={key} className="block text-sm font-medium text-ink">{t(`supplier.form.field.${key}`)}{required && <span aria-hidden="true" className="ml-1 text-rose-600">*</span>}<input required={required} type={type} min={type === 'number' ? 1 : undefined} step={key === 'price' ? '0.01' : type === 'number' ? '1' : undefined} value={form[key]} placeholder={placeholder || t(`supplier.form.placeholder.${key}`)} aria-invalid={Boolean(fieldErrors[key])} aria-describedby={fieldErrors[key] ? `${key}-error` : undefined} onChange={(event) => update(key, event.target.value)} className={`mt-1.5 block w-full rounded-xl border bg-surface px-3 py-2.5 font-normal text-ink outline-none placeholder:text-subtext focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand-soft ${fieldErrors[key] ? 'border-rose-400' : 'border-control'}`} />{fieldErrors[key] && <span id={`${key}-error`} className="mt-1 block text-xs font-normal text-rose-600">{fieldErrors[key]}</span>}</label>;
+  const selectedColor = colorOptions.find((option) => option.code === form.colorCode.toUpperCase());
+  const colorCodeField = <div className="block text-sm font-medium text-ink"><label htmlFor="colorCode">{t('supplier.form.field.colorCode')}</label><div ref={colorMenuRef} className="relative mt-1.5"><span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 rounded-full border border-black/15" style={{ backgroundColor: selectedColor?.code ?? (/^#[\da-fA-F]{3}(?:[\da-fA-F]{3})?$/.test(form.colorCode) ? form.colorCode : 'transparent') }} /><input id="colorCode" type="text" value={form.colorCode} placeholder="Choose a color or enter a code, e.g. #C8B49A" aria-invalid={Boolean(fieldErrors.colorCode)} aria-describedby={fieldErrors.colorCode ? 'colorCode-error' : 'colorCode-hint'} onChange={(event) => update('colorCode', event.target.value)} onFocus={() => setColorMenuOpen(true)} onKeyDown={(event) => { if (event.key === 'Escape') setColorMenuOpen(false); if (event.key === 'ArrowDown') setColorMenuOpen(true); }} className={`block w-full rounded-xl border bg-surface py-2.5 pl-11 pr-10 font-normal text-ink outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand-soft placeholder:text-subtext ${fieldErrors.colorCode ? 'border-rose-400' : 'border-control'}`} /><button type="button" aria-label={colorMenuOpen ? 'Close color options' : 'Show color options'} aria-haspopup="listbox" aria-expanded={colorMenuOpen} onClick={() => setColorMenuOpen((open) => !open)} className="absolute right-3 top-1/2 -translate-y-1/2 text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-soft"><ChevronDown size={16} strokeWidth={2} aria-hidden="true" /></button>{colorMenuOpen && <div role="listbox" aria-label={t('supplier.form.field.colorCode')} className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-control bg-surface p-1 shadow-lg">{colorOptions.map((option) => <button key={option.code} type="button" role="option" aria-selected={form.colorCode.toUpperCase() === option.code} onClick={() => { update('colorCode', option.code); setColorMenuOpen(false); }} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left font-normal hover:bg-sand-100 focus-visible:bg-sand-100 focus-visible:outline-none ${form.colorCode.toUpperCase() === option.code ? 'bg-sand-100 text-ink' : 'text-ink'}`}><span aria-hidden="true" className="h-5 w-5 shrink-0 rounded-full border border-black/15" style={{ backgroundColor: option.code }} /><span className="flex-1">{option.name}</span><span className="font-mono text-xs text-subtext">{option.code}</span></button>)}</div>}</div>{fieldErrors.colorCode ? <span id="colorCode-error" className="mt-1 block text-xs font-normal text-rose-600">{fieldErrors.colorCode}</span> : <span id="colorCode-hint" className="mt-1 block text-xs font-normal text-subtext">Choose a swatch or type a custom code in this field.</span>}</div>;
 
   if (loading) return <SupplierPageFrame title={editing ? t('supplier.form.editTitle') : t('supplier.form.addTitle')} description={t('supplier.form.loading')} />;
   return <SupplierPageFrame title={editing ? t('supplier.form.editTitle') : t('supplier.form.addTitle')} description={t('supplier.form.description')} action={<SupplierButton secondary onClick={() => navigate('/supplier-catalog')}><ArrowLeft size={16} /> {t('supplier.form.back')}</SupplierButton>}>
@@ -99,7 +123,7 @@ export const SupplierProductForm: React.FC = () => {
         <SupplierCard title={t('supplier.form.basic')}><div className="grid gap-4 md:grid-cols-2">
           {field('name', 'text', true)}{field('sku', 'text', true)}
           <label className="block text-sm font-medium text-ink">{t('supplier.form.field.categoryId')}<span aria-hidden="true" className="ml-1 text-rose-600">*</span><select required value={form.categoryId} aria-invalid={Boolean(fieldErrors.categoryId)} onChange={(event) => update('categoryId', event.target.value)} className={`mt-1.5 block w-full rounded-xl border bg-surface px-3 py-2.5 ${fieldErrors.categoryId ? 'border-rose-400' : 'border-control'}`}><option value="">{t('supplier.form.selectCategory')}</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select>{fieldErrors.categoryId && <span className="mt-1 block text-xs font-normal text-rose-600">{fieldErrors.categoryId}</span>}</label>
-          {field('brand')}{field('material')}{field('colorName')}{field('colorCode')}
+          {field('brand')}{field('material')}{field('colorName')}{colorCodeField}
         </div><label className="mt-4 block text-sm font-medium text-ink">{t('supplier.form.field.description')}<textarea value={form.description} placeholder={t('supplier.form.placeholder.description')} onChange={(event) => update('description', event.target.value)} maxLength={5000} rows={3} aria-invalid={Boolean(fieldErrors.description)} className={`mt-1.5 block w-full rounded-xl border bg-surface px-3 py-2.5 font-normal placeholder:text-subtext ${fieldErrors.description ? 'border-rose-400' : 'border-control'}`} />{fieldErrors.description && <span className="mt-1 block text-xs font-normal text-rose-600">{fieldErrors.description}</span>}</label></SupplierCard>
 
         <SupplierCard title={t('supplier.form.details')}><div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
