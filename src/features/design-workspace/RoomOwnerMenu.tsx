@@ -28,12 +28,10 @@ export function RoomOwnerMenu({ roomName, ownerId, ownerName, team, avatars, edi
   const options: { id: string | null; label: string }[] = [{ id: null, label: t('team.unassigned') }, ...team.map((x) => ({ id: x.id, label: x.name }))];
   const link = variant === 'link';
   return (
-    <Dropdown label={`${t('team.assignRoom', { room: roomName })}: ${ownerName ?? t('team.unassigned')}`} title={t('team.assignTooltip')} align="right" menuWidth="min-w-[170px] max-w-[220px]"
+    // unassigned in the tree: icon only (dashed circle), named "Assign designer", so the room name keeps the width
+    <Dropdown label={!link && !ownerName ? t('team.assignTooltip') : `${t('team.assignRoom', { room: roomName })}: ${ownerName ?? t('team.unassigned')}`} title={t('team.assignTooltip')} align="right" menuWidth="min-w-[170px] max-w-[220px]"
       button={link ? (ownerName ? t('team.change') : t('team.assign')) : (
-        <span className="flex items-center gap-1">
-          {!ownerName && <span className="text-[11px] font-medium text-subtext">{t('team.assign')}</span>}
-          {face}
-        </span>
+        <span className="flex h-8 w-8 items-center justify-center">{face}</span>
       )}
       className={link ? 'rounded text-[13px] font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-brand' : 'rounded-full transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand'}>
       {(close) => options.map((o) => (

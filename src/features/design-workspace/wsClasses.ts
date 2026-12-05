@@ -23,3 +23,10 @@ export const outlineBtn = `${base} h-7 border border-line bg-surface px-2 text-i
 
 /** Frame shared by every floating canvas bar. */
 export const floatBar = 'rounded-lg border border-line bg-surface shadow-card';
+
+/** Ribbon tool: icon-only, 32px square at least (WCAG target). Pair a two-state one with aria-pressed. */
+export const ribbonBtn = (on = false) =>
+  `${base} h-8 min-w-8 px-1.5 ${on ? 'bg-brand text-surface hover:bg-brand-hover' : 'text-ink-2 hover:bg-muted hover:text-ink disabled:hover:bg-transparent aria-disabled:hover:bg-transparent aria-disabled:hover:text-ink-2'}`;
+
+/** Outline dropdown trigger in the ribbon (cut level, compare version), 32px tall. */
+export const ribbonOutline = `${base} h-8 border border-line bg-surface px-2 text-ink hover:border-line-strong hover:bg-canvas`;

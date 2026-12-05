@@ -22,8 +22,10 @@ export interface MergePreview {
 
 interface Props {
   merge?: MergePreview;
-  /** Viewer role: homeowners read "Design 3", designers "v3". */
+  /** Viewer role: homeowners read "Design 3", designers "v3" (when no display name is given). */
   role: string;
+  /** Display names by version id ("Layout v4", "3D v4-a"). */
+  names?: Record<string, string>;
   /** Older version on the left, the version being viewed on the right (same stage). */
   fromId: string;
   toId: string;
@@ -37,7 +39,7 @@ interface Props {
 }
 
 /** 2D side-by-side compare; items that changed are tinted using the backend comparison. */
-export function ComparePanel({ merge, role, fromId, toId, floorId, layers, view, onViewChange, planRef }: Props) {
+export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers, view, onViewChange, planRef }: Props) {
   const [fetchedPair, setPair] = useState<[DesignVersion, DesignVersion] | null>(null);
   const [fetchedDiff, setDiff] = useState<VersionComparison | null>(null);
   const [error, setError] = useState('');
@@ -93,7 +95,7 @@ export function ComparePanel({ merge, role, fromId, toId, floorId, layers, view,
     const f = floorOf(v);
     return (
       <div className="relative min-h-0 min-w-0">
-        <span className="absolute left-3 top-3 z-10 rounded-md bg-surface px-2 py-0.5 text-xs font-semibold text-ink shadow-card">{versionLabel(v.label, role)}</span>
+        <span className="absolute left-3 top-3 z-10 rounded-md bg-surface px-2 py-0.5 text-xs font-semibold text-ink shadow-card">{names?.[v.id] ?? versionLabel(v.label, role)}</span>
         {handle && legend}
         {f && <Plan2D ref={handle} floor={f} elements={v.elements.filter((e) => e.floor_id === f.id)} layers={layers} highlight={h} view={view} onViewChange={onViewChange}
           selectedId={merge?.selectedId} onSelect={merge ? (e) => { if (e && h[e.id]) merge.onPick(e.id); } : undefined} />}

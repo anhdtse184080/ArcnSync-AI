@@ -66,3 +66,28 @@ export function clusterPins<T extends { x: number; y: number; num: number | null
 /** Ceiling sits on top of the walls; a floor-to-floor height above them would leave a gap. */
 export const ceilingHeight = (wallHeightM: number, floorHeightMm: number) =>
   (floorHeightMm > 0 ? Math.min(wallHeightM, floorHeightMm / 1000) : wallHeightM);
+
+/** Space the canvas overlays take on each side, in screen pixels (toolbar, banners, zoom, hint chip). */
+export interface Insets { top: number; right: number; bottom: number; left: number }
+export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/**
+ * viewBox that shows `content` as large as it can inside the element's safe area: the element (px) minus the insets.
+ * The viewBox keeps the element's own aspect, so `xMidYMid meet` draws it edge to edge and the content lands centred in
+ * the safe area. Falls back to the content itself when there is no room to fit into.
+ */
+export function fitInsideInsets(content: ViewBox, size: { w: number; h: number }, ins: Insets): ViewBox {
+  const sw = size.w - ins.left - ins.right, sh = size.h - ins.top - ins.bottom;
+  if (sw <= 0 || sh <= 0 || content.w <= 0 || content.h <= 0) return content;
+  const s = Math.min(sw / content.w, sh / content.h); // px per metre
+  return {
+    x: content.x - (ins.left + (sw - content.w * s) / 2) / s,
+    y: content.y - (ins.top + (sh - content.h * s) / 2) / s,
+    w: size.w / s,
+    h: size.h / s,
+  };
+}
+
+/** Same insets? (Measured sizes jitter by fractions of a pixel; a refit on every one would make the plan twitch.) */
+export const sameInsets = (a: Insets, b: Insets) =>
+  Math.abs(a.top - b.top) < 1 && Math.abs(a.right - b.right) < 1 && Math.abs(a.bottom - b.bottom) < 1 && Math.abs(a.left - b.left) < 1;

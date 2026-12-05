@@ -1,78 +1,130 @@
-import { useState } from 'react';
-import { ArrowRight, ChevronRight, Download, Trash2, Upload } from 'lucide-react';
-import { Avatar, Button, StatusChip } from '@/components/ui';
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { ArrowRight, ChevronRight, ChevronUp, Download, History, Trash2, Upload } from 'lucide-react';
+import { Avatar, Button, StatusChip, Z, toast } from '@/components/ui';
 import { t } from '@/i18n';
 import { Thumb } from './ItemPanel';
 import { OpTag } from './MemberDxfUpload';
-import { changeCount, changeLines, draftChangeCount, draftPatches, layoutCount, layoutLines, signedVnd, totalDelta } from './roomDrafts';
+import { changeCount, changeLines, draftChangeCount, draftPatches, layoutCount, layoutLines, signedVnd, draftsSummaryText, summarizeDrafts, totalDelta } from './roomDrafts';
+import { ribbonBtn } from './wsClasses';
 import type { ChangeLine, MemberDraftRow } from './roomDrafts';
 import type { DesignElement, Product, RoomDraft } from './types';
 
-/** Member's bar at the bottom of the right column: one line per room with a draft. */
-export function MemberDraftBar({ rows, hasRooms, busy, onSave, onReady, onDiscard, canDiscard, onUploadDxf, onShowLastUpload, swaps = true }: {
-  rows: MemberDraftRow[]; hasRooms: boolean; busy: boolean; onSave: (r: MemberDraftRow) => void; onReady: (r: MemberDraftRow) => void;
+/**
+ * Popover with its own toggle: upward from the status bar (a chevron), or downward from the top bar with another icon.
+ * The panel scrolls inside. Esc (focus inside) or a click outside closes it.
+ */
+export function UpPopover({ open, onOpenChange, label, maxH = 'max-h-48', width = 'w-[min(22rem,calc(100vw-1.5rem))]', down = false, icon, children }: {
+  open: boolean; onOpenChange: (v: boolean) => void; label: string; maxH?: string; width?: string;
+  /** Opens below the toggle (top bar). */
+  down?: boolean;
+  /** Toggle icon in place of the chevron. */
+  icon?: ReactNode;
+  children: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) onOpenChange(false); };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open, onOpenChange]);
+  return (
+    <div ref={box} className="relative shrink-0" onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); onOpenChange(false); btn.current?.focus(); } }}>
+      <button ref={btn} type="button" aria-expanded={open} aria-label={label} title={label} onClick={() => onOpenChange(!open)} className={ribbonBtn(open)}>
+        {icon ?? <ChevronUp aria-hidden className={`h-4 w-4 transition-transform motion-reduce:transition-none ${open ? '' : 'rotate-180'}`} />}
+      </button>
+      <div hidden={!open} className={`ws-pop absolute ${down ? 'top-full mt-2' : 'bottom-full mb-2'} right-0 ${Z.menu} ${width} ${maxH} overflow-y-auto rounded-xl border border-line bg-surface shadow-float`}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Member's drafts in the status bar. One room: one line with its actions. Two or more: one summary line with Save all
+ * and Mark all ready, and a chevron that opens the rooms one per line (upward, scrolling inside).
+ */
+export function MemberDraftBar({ rows, busy, onSave, onReady, onDiscard, canDiscard, onUploadDxf, onShowLastUpload, swaps = true }: {
+  rows: MemberDraftRow[]; busy: boolean;
+  /** Resolve true when saved; failures are reported by the page. */
+  onSave: (r: MemberDraftRow) => Promise<boolean>;
+  onReady: (r: MemberDraftRow) => Promise<boolean>;
   /** Shown on rooms with a saved draft, when can('discardRoomDraft'). */
   onDiscard?: (r: MemberDraftRow) => void;
   canDiscard?: (r: MemberDraftRow) => boolean;
-  /** Shown when can('uploadRoomDxf'). */
+  /** Left out when the top bar already offers the upload. */
   onUploadDxf?: () => void;
   /** Reopens the result of the last DXF upload, when there was one. */
   onShowLastUpload?: () => void;
   /** false at Layout: no product swaps on the web, so no Save draft; changes come only from the uploaded DXF. */
   swaps?: boolean;
 }) {
-  const uploadRow = onUploadDxf && (
-    <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-surface px-4 py-2">
-      {onShowLastUpload && <Button size="sm" variant="ghost" onClick={onShowLastUpload}>{t('drafts.lastUpload')}</Button>}
-      <Button size="sm" disabled={busy} onClick={onUploadDxf}><Upload aria-hidden className="h-3.5 w-3.5" />{t('drafts.uploadDxf')}</Button>
-    </div>
-  );
-  if (!rows.length) {
-    return (
-      <>
-        <p className="shrink-0 border-t border-line bg-surface px-4 py-3 text-[13px] text-subtext">{t(!hasRooms ? 'drafts.noRooms' : swaps ? 'drafts.none' : 'drafts.noneLayout')}</p>
-        {uploadRow}
-      </>
-    );
+  const sum = summarizeDrafts(rows);
+  const [open, setOpen] = useState(false);
+  // opens by itself when one room is left to send
+  const [seenNotReady, setSeenNotReady] = useState(sum.notReady);
+  if (seenNotReady !== sum.notReady) {
+    setSeenNotReady(sum.notReady);
+    if (sum.notReady === 1 && rows.length > 1) setOpen(true);
   }
+  const [running, setRunning] = useState(false);
+  const off = busy || running;
+  const extras = <>
+    {onShowLastUpload && (
+      <button type="button" onClick={onShowLastUpload} aria-label={t('drafts.lastUpload')} title={t('drafts.lastUpload')} className={ribbonBtn()}><History aria-hidden className="h-4 w-4" /></button>
+    )}
+    {onUploadDxf && <Button size="sm" disabled={off} onClick={onUploadDxf}><Upload aria-hidden className="h-3.5 w-3.5" />{t('drafts.uploadDxf')}</Button>}
+  </>;
+  // no draft yet: only the tools (what to do next is the canvas' step hint, never a line of text here)
+  if (!rows.length) return <div className="flex min-w-0 items-center gap-2">{extras}</div>;
   // one main action per screen: only the first line that still needs the Member gets the filled button
   const first = rows.find((r) => r.count > 0 && (r.dirty || !r.ready));
+  const line = (r: MemberDraftRow, inList: boolean) => {
+    const waiting = r.ready && !r.dirty;
+    const discard = onDiscard && r.saved && (canDiscard?.(r) ?? true) && (
+      <button type="button" disabled={off} aria-label={`${t('drafts.discardDraft')} · ${r.roomName}`} title={t('drafts.discardDraft')} onClick={() => onDiscard(r)} className={ribbonBtn()}>
+        <Trash2 aria-hidden className="h-4 w-4" />
+      </button>
+    );
+    return (
+      <div className={`flex min-w-0 items-center gap-2 ${inList ? 'px-3 py-2' : ''}`}>
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink" title={r.roomName}>
+          {r.count ? t('drafts.forRoom', { room: r.roomName, n: r.count }) : t('drafts.commentsOnly', { room: r.roomName })}
+        </span>
+        {waiting ? <>
+          <StatusChip kind="roomDraft" value="READY" size="sm" />
+          <span className="hidden shrink-0 text-xs text-subtext sm:inline">{t('drafts.waitingLead')}</span>
+          {discard}
+        </> : <>
+          {discard}
+          {swaps && <Button size="sm" disabled={!r.dirty || off} onClick={() => { void onSave(r); }}>{t('drafts.saveDraft')}</Button>}
+          {r.count > 0 && <Button size="sm" variant={!inList && r === first ? 'primary' : 'secondary'} disabled={off} onClick={() => { void onReady(r); }}>{t('drafts.markReady')}</Button>}
+        </>}
+      </div>
+    );
+  };
+  if (rows.length === 1) return <div className="flex min-w-0 items-center gap-2">{line(rows[0], false)}{extras}</div>;
+  /** One room after another; stops at the first failure (the page says why), one toast when all went through. */
+  const each = async (list: MemberDraftRow[], fn: (r: MemberDraftRow) => Promise<boolean>, done: string) => {
+    setRunning(true);
+    let ok = 0;
+    try { for (const r of list) { if (!(await fn(r))) break; ok++; } } finally { setRunning(false); }
+    if (ok && ok === list.length) toast.success(t(done, { n: ok }));
+  };
+  const toSave = rows.filter((r) => r.dirty);
+  const toReady = rows.filter((r) => !r.ready && r.count > 0);
   return (
-    <>
-    <ul className="max-h-36 shrink-0 divide-y divide-line overflow-y-auto border-t border-line bg-surface">
-      {rows.map((r) => {
-        const waiting = r.ready && !r.dirty;
-        const discard = onDiscard && r.saved && (canDiscard?.(r) ?? true) && (
-          <Button size="sm" variant="ghost" disabled={busy} aria-label={`${t('drafts.discardDraft')} · ${r.roomName}`} onClick={() => onDiscard(r)}>
-            <Trash2 aria-hidden className="h-3.5 w-3.5" />{t('drafts.discardDraft')}
-          </Button>
-        );
-        return (
-          <li key={r.roomId} className="space-y-2 px-4 py-2.5">
-            <div className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
-                {r.count ? t('drafts.forRoom', { room: r.roomName, n: r.count }) : t('drafts.commentsOnly', { room: r.roomName })}
-              </span>
-              {waiting && <StatusChip kind="roomDraft" value="READY" size="sm" />}
-            </div>
-            {waiting ? (
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs text-subtext">{t('drafts.waitingLead')}</p>
-                {discard}
-              </div>
-            ) : (
-              <div className="flex justify-end gap-2">
-                {discard}
-                {swaps && <Button size="sm" disabled={!r.dirty || busy} onClick={() => onSave(r)}>{t('drafts.saveDraft')}</Button>}
-                {r.count > 0 && <Button size="sm" variant={r === first ? 'primary' : 'secondary'} disabled={busy} onClick={() => onReady(r)}>{t('drafts.markReady')}</Button>}
-              </div>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-    {uploadRow}
-    </>
+    <div className="flex min-w-0 items-center gap-2">
+      <span className="min-w-0 truncate text-[13px] font-medium text-ink">{draftsSummaryText(sum.rooms, sum.changes)}</span>
+      {swaps && <Button size="sm" disabled={!sum.dirty || off} onClick={() => each(toSave, onSave, 'drafts.savedAll')}>{t('drafts.saveAll')}</Button>}
+      <Button size="sm" variant="primary" disabled={!toReady.length || off} onClick={() => each(toReady, onReady, 'drafts.markedAllReady')}>{t('drafts.markAllReady')}</Button>
+      {extras}
+      <UpPopover open={open} onOpenChange={setOpen} label={t('drafts.showRooms')}>
+        <ul className="divide-y divide-line">{rows.map((r) => <li key={r.roomId}>{line(r, true)}</li>)}</ul>
+      </UpPopover>
+    </div>
   );
 }
 
@@ -134,14 +186,14 @@ export function RoomDraftsBlock({ drafts, avatars, elements, previewId, onPrevie
   const shown = drafts.filter((d) => draftChangeCount(d) > 0);
   if (!shown.length) return null;
   return (
-    <section aria-label={t('drafts.blockTitle')} className="shrink-0 border-t border-line bg-surface">
+    <section aria-label={t('drafts.blockTitle')}>
       <div className="flex items-center justify-between gap-2 px-4 pt-2.5">
         <h3 className="text-[13px] font-semibold text-ink">{t('drafts.blockTitle')}</h3>
         {(canCompare || comparing) && (
           <Button size="sm" variant="ghost" aria-pressed={comparing} className={comparing ? 'bg-brand-soft text-brand' : ''} onClick={onCompare}>{t('drafts.compareBeforeMerge')}</Button>
         )}
       </div>
-      <ul className={`${openId ? 'max-h-[30vh]' : 'max-h-44'} overflow-y-auto px-4 pb-2`}>
+      <ul className="px-4 pb-2">
         {shown.map((d) => {
           const open = openId === d.id;
           const lines = open ? [...layoutLines(elements, [d]), ...changeLines(elements, draftPatches([d]))] : [];

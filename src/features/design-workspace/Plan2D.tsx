@@ -5,8 +5,8 @@ import type { DesignElement, Pt, VersionFloor } from './types';
 import { DIFF_COLORS, isUnknownItem } from './logic';
 import { floorSlabs, railingSegments, stairSteps, stairTreadLines, structurePoints } from './structure';
 import type { DiffKind } from './logic';
-import { clusterPins, frame, MAX_ZOOM, STAGE_BG, wheelFactor, zoomLevel, zoomViewAt } from './view';
-import type { PinGroup, ViewBox } from './view';
+import { clusterPins, fitInsideInsets, frame, MAX_ZOOM, STAGE_BG, wheelFactor, zoomLevel, zoomViewAt } from './view';
+import type { Insets, PinGroup, ViewBox } from './view';
 
 export type { ViewBox };
 /** Zoom buttons and shortcuts. k < 1 zooms in. */
@@ -41,6 +41,11 @@ interface Props {
   /** Controlled view: pass both to drive zoom/pan from outside (reset, room zoom, synced compare). */
   view?: ViewBox | null;
   onViewChange?: (v: ViewBox | null) => void;
+  /**
+   * Screen space the workspace's floating tools take (px). Fit then places the plan inside what is left, so no wall
+   * ends up under the toolbar, a banner or the zoom cluster. Left out: the old fit with a margin around the plan.
+   */
+  fitInsets?: Insets;
   /** false = static picture (thumbnails): no zoom, pan, clicks or pins. */
   interactive?: boolean;
   ref?: Ref<Plan2DHandle>;
@@ -69,14 +74,34 @@ const LAYER_OF: Record<DesignElement['element_type'], keyof Layers> = {
 const ring = (l: Pt[]) => `M${l.map(([x, y]) => `${x},${-y}`).join('L')}Z`;
 const deg = (r: number) => (-r * 180) / Math.PI;
 
-export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [], onPinClick, onEmptyClick, highlight, focus, room, dimmed, ghosts, view: viewProp, onViewChange, interactive = true, ref }: Props) {
+export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [], onPinClick, onEmptyClick, highlight, focus, room, dimmed, ghosts, view: viewProp, onViewChange, interactive = true, fitInsets, ref }: Props) {
   const s = floor.scene_json;
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
-  const fit = useMemo(
-    () => frame([...s.walls.flatMap((w) => w.outer), ...s.wall_segments.flat(), ...structurePoints(s), ...elements.map((e) => [e.position.x, e.position.y] as Pt)]),
-    [s, elements],
-  );
+  /**
+   * What Fit frames: the building (walls, slabs, stairs). Items count only when there is no building, so one block left
+   * far from the walls (at the DXF origin, say) can no longer shrink the whole plan.
+   */
+  const content = useMemo(() => {
+    const building = [...s.walls.flatMap((w) => w.outer), ...s.wall_segments.flat(), ...structurePoints(s)];
+    const pts = building.length ? building : elements.map((e) => [e.position.x, e.position.y] as Pt);
+    return frame(pts, fitInsets ? 0 : 0.6);
+  }, [s, elements, fitInsets]);
+  /** The drawing's size on screen, for fitting inside the insets. */
+  const hasInsets = !!fitInsets;
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || !hasInsets) return;
+    const ro = new ResizeObserver(([e]) => {
+      const { width: w, height: h } = e.contentRect;
+      setSize((o) => (o && Math.abs(o.w - w) < 1 && Math.abs(o.h - h) < 1 ? o : { w, h }));
+    });
+    ro.observe(svg);
+    return () => ro.disconnect();
+  }, [hasInsets]);
+  // a new fit follows the insets by itself while the view is "fit" (null); a view the user panned or zoomed stays put
+  const fit = useMemo(() => (fitInsets && size ? fitInsideInsets(content, size, fitInsets) : content), [content, size, fitInsets]);
   const slabs = useMemo(() => floorSlabs(s), [s]);
   const rails = useMemo(() => (s.railings ?? []).flatMap((r) => railingSegments(r).flatMap(railLines)), [s]);
   const stairs = useMemo(() => (s.stairs ?? []).map((poly) => ({ poly, treads: stairTreadLines(stairSteps(poly)) })), [s]);

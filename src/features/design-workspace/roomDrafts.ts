@@ -170,6 +170,30 @@ export function memberDraftRows({ elements, drafts, local, ticks, roomNames }: {
   return rows.sort((a, b) => a.roomName.localeCompare(b.roomName));
 }
 
+/** The Member's drafts in one line: rooms with something in them, their changes, and what Save all / Mark all ready would touch. */
+export interface DraftsSummary {
+  /** Rooms with changes or unsaved edits. */
+  rooms: number;
+  /** Changes over every room. */
+  changes: number;
+  /** Rooms whose draft differs from the server (Save all saves these). */
+  dirty: number;
+  /** Rooms with changes that are not marked ready yet (Mark all ready marks these). */
+  notReady: number;
+}
+export function summarizeDrafts(rows: readonly Pick<MemberDraftRow, 'count' | 'dirty' | 'ready'>[]): DraftsSummary {
+  return {
+    rooms: rows.filter((r) => r.count > 0 || r.dirty).length,
+    changes: rows.reduce((n, r) => n + r.count, 0),
+    dirty: rows.filter((r) => r.dirty).length,
+    notReady: rows.filter((r) => !r.ready && r.count > 0).length,
+  };
+}
+
+/** "{k} room drafts · {n} changes" for the status bar; one room reads "1 room draft · {n} changes". */
+export const draftsSummaryText = (k: number, n: number) =>
+  k === 1 ? `${t('drafts.roomDrafts', { n: 1 })} · ${t('drafts.changes', { n })}` : t('drafts.summary', { k, n });
+
 /**
  * A draft moves to each new version, so an older version has none of its own. When a Member is left on an older
  * version (a ?v= link or a reload), this is the version whose drafts still tell them what was dropped. Null otherwise.
