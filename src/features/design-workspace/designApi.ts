@@ -1,7 +1,7 @@
-import { apiRequest, apiUpload, getCurrentUser } from '@/services/authService';
+import { apiRequest, apiUpload, downloadFile, getCurrentUser } from '@/services/authService';
 import { projectApi } from '@/features/projects/projectApi';
 import { lightHeightMm, uploadFloorRefs } from './logic';
-import { editsBody, roomDraftBody } from './payloads';
+import { editsBody, roomDraftBody, uploadListFields } from './payloads';
 import type { SaveEditsInput } from './payloads';
 import type {
   Comment, CommentReply, ComparedElement, DesignElement, DesignVersion, DraftProduct, DraftLastUpload, DraftLayoutChange, LayoutMerge, ElementRef, Opening, Product, ProductOption,
@@ -13,8 +13,12 @@ export interface DesignApi {
   getProject(projectId: string): Promise<Project>;
   listVersions(projectId: string, versionType: VersionType): Promise<{ items: VersionSummary[]; revisionLimit: RevisionLimit }>;
   getVersion(versionId: string): Promise<DesignVersion>;
-  /** ignored_changes: changes inside rooms assigned to Members, left out of the version (their drafts stay as they are). */
-  uploadDxf(projectId: string, input: UploadInput): Promise<DesignVersion & { ignored_changes: UploadIgnoredChange[] }>;
+  /**
+   * ignored_changes: changes inside rooms assigned to Members, left out of the version (their drafts stay as they are).
+   * merged_draft_ids: Member drafts (input.room_draft_ids) merged into the version and removed; layout_merge.skipped:
+   * their changes that could not be laid on the file. layout_merge is null when no draft was sent.
+   */
+  uploadDxf(projectId: string, input: UploadInput): Promise<DesignVersion & { ignored_changes: UploadIgnoredChange[]; merged_draft_ids: string[]; layout_merge: LayoutMerge | null }>;
   listComments(versionId: string): Promise<Comment[]>;
   /** proposed_product_id: homeowner only, on an item comment at Products (else 422 INVALID_PROPOSED_PRODUCT). */
   createComment(versionId: string, input: { content: string; floor_id: string | null; design_element_id: string | null; pin_position: { x: number; y: number } | null; proposed_product_id?: string | null }): Promise<void>;
@@ -39,6 +43,11 @@ export interface DesignApi {
   deleteRoomDraft(versionId: string, roomId: string): Promise<void>;
   /** Member: the edited DXF of their rooms goes into the room drafts. No version is made. floorId is required on a multi-floor version. */
   uploadRoomDrafts(versionId: string, file: File, floorId: string | null, onProgress?: (fraction: number) => void): Promise<RoomDraftUploadResult>;
+  /**
+   * Member: DXF of one floor with only the items of their assigned rooms (walls and doors whole); edit it and upload it
+   * back. GET /design-versions/:id/room-file?floorId=.
+   */
+  downloadRoomFile(versionId: string, floorId: string, fileName?: string): Promise<void>;
   /** Path of the DXF the Member last uploaded into the room's draft (for downloadFile). */
   roomDraftFilePath(versionId: string, roomId: string): string;
   /** Designer: comment needed no drawing change (e.g. a question). */
@@ -60,8 +69,12 @@ const scene = (s: Raw): SceneJson => ({
   walls: s.walls ?? [], wall_segments: s.wallSegments ?? [], warnings: s.warnings ?? [],
   rooms: (s.rooms ?? []).map((r: Raw) => ({
     name: r.name, area: r.area, label: r.label, room_id: r.roomId ?? null, has_name: r.hasName ?? true,
-    boundary: r.boundary?.length >= 3 ? r.boundary : null,
+    boundary: r.boundary?.length >= 3 ? r.boundary : null, room_type: r.roomType ?? r.room_type ?? null,
   })),
+  railings: (s.railings ?? []).filter((r: Raw) => r?.points?.length >= 2).map((r: Raw) => ({ points: r.points, closed: !!r.closed })),
+  railing_height: s.railingHeight ?? 1.1,
+  slabs: (s.slabs ?? []).filter((p: Raw) => p?.length >= 3),
+  stairs: (s.stairs ?? []).filter((p: Raw) => p?.length >= 3),
   openings: (s.openings ?? []).map((o: Raw): Opening => ({
     handle: o.handle, code: o.blockName, type: o.type === 'DOOR' ? 'door' : 'window', x: o.x, y: o.y,
     rotation: o.rotation, width: o.width, wall_kind: o.wallKind, wall_index: o.wallIndex,
@@ -124,6 +137,10 @@ const ignored = (i: Raw) => ({ handle: i.handle ?? null, block_name: i.blockName
 const ignoredChange = (c: Raw): UploadIgnoredChange => ({
   floor_id: c.floorId, room_id: c.roomId, room_name: c.roomName ?? '', block_name: c.blockName ?? '', op: c.op, reason: c.reason ?? '',
 });
+/** Drafts' layout changes laid on the file, by Merge & save or by the Lead's upload: null when no draft was merged. */
+const layoutMerge = (lm: Raw | null | undefined): LayoutMerge | null => (lm ? {
+  skipped: (lm.skipped ?? []).map((x: Raw) => ({ draft_id: x.draftId, op: x.op, handle: x.handle ?? null, block_name: x.blockName, reason: x.reason })),
+} : null);
 const lastUpload = (u: Raw): DraftLastUpload => ({
   uploaded_at: u.uploadedAt, file_name: u.fileName, accepted: (u.accepted ?? []).map(accepted), ignored: (u.ignored ?? []).map(ignored),
 });
@@ -161,10 +178,13 @@ export const designApi: DesignApi = {
     if (input.revision_type) form.append('revisionType', input.revision_type);
     form.append('wallHeight', String(input.wall_height_m));
     form.append('floors', JSON.stringify(uploadFloorRefs(input.files.map((f) => ({ ...f, key: f.name })))));
-    if (input.addressed_comment_ids.length) form.append('addressedCommentIds', JSON.stringify(input.addressed_comment_ids));
+    for (const [name, value] of uploadListFields(input)) form.append(name, value);
     for (const f of input.files) form.append('files', f.file, f.file.name);
     const v = await apiRequest<Raw>(`/projects/${projectId}/design-versions`, { method: 'POST', body: form });
-    return { ...detail(v), ignored_changes: (v.ignoredChanges ?? []).map(ignoredChange) };
+    return {
+      ...detail(v), ignored_changes: (v.ignoredChanges ?? []).map(ignoredChange),
+      merged_draft_ids: v.mergedDraftIds ?? [], layout_merge: layoutMerge(v.layoutMerge),
+    };
   },
   listComments: async (versionId) => (await apiRequest<Raw>(`/design-versions/${versionId}/comments`)).items.map(comment),
   async createComment(versionId, c) {
@@ -191,11 +211,7 @@ export const designApi: DesignApi = {
   async addressComment(id, addressedInVersionId, viewVersionId) { await apiRequest(`/comments/${id}/status${qs({ viewVersionId })}`, post({ action: 'ADDRESS', addressedInVersionId }, 'PATCH')); },
   async saveEdits(id, input) {
     const saved = await apiRequest<Raw>(`/design-versions/${id}/edits`, post(editsBody(input)));
-    const lm = saved.layoutMerge;
-    return {
-      ...detail(saved), skipped_room_ids: saved.skippedRoomIds ?? [],
-      layout_merge: lm ? { skipped: (lm.skipped ?? []).map((x: Raw) => ({ draft_id: x.draftId, op: x.op, handle: x.handle ?? null, block_name: x.blockName, reason: x.reason })) } : null,
-    };
+    return { ...detail(saved), skipped_room_ids: saved.skippedRoomIds ?? [], layout_merge: layoutMerge(saved.layoutMerge) };
   },
   listRoomDrafts: async (id) => (await apiRequest<Raw>(`/design-versions/${id}/room-drafts`)).items.map(roomDraft),
   async saveRoomDraft(id, roomId, input) {
@@ -213,6 +229,8 @@ export const designApi: DesignApi = {
       drafts: (r.drafts ?? []).map((d: Raw) => ({ room_id: d.roomId, room_name: d.roomName, change_count: d.changeCount, status: d.status })),
     };
   },
+  downloadRoomFile: (id, floorId, fileName = 'rooms.dxf') =>
+    downloadFile(`/design-versions/${encodeURIComponent(id)}/room-file${qs({ floorId })}`, fileName, { preferFallbackName: true }),
   roomDraftFilePath: (id, roomId) => `/design-versions/${id}/room-drafts/${roomId}/upload-file`,
   async compare(id, withId, floorId) {
     const r = await apiRequest<Raw>(`/design-versions/${id}/comparison${qs({ with: withId, floorId })}`);

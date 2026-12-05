@@ -12,6 +12,10 @@ interface Props {
   element: DesignElement & { category: NonNullable<DesignElement['category']> };
   editable: boolean;
   onPick: (p: Product) => void;
+  /** Items of this category the viewer may change, the selected one included. Over 1 shows "Use for all". */
+  sameCount?: number;
+  /** Puts the product on all those items. */
+  onPickAll?: (p: Product) => void;
   onClose: () => void;
 }
 
@@ -24,7 +28,8 @@ const toProduct = (p: CatalogProduct): Product => ({
 });
 
 /** Catalog grid inside the workspace. Category is fixed to the item's (no swapping across categories). */
-export function CatalogDrawer({ element, editable, onPick, onClose }: Props) {
+export function CatalogDrawer({ element, editable, onPick, sameCount = 0, onPickAll, onClose }: Props) {
+  const pickAll = editable && sameCount > 1 && onPickAll ? onPickAll : null;
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
   const [min, setMin] = useState('');
@@ -117,6 +122,12 @@ export function CatalogDrawer({ element, editable, onPick, onClose }: Props) {
                         {current ? <span className="text-xs font-medium text-brand">{t('items.inUse')}</span>
                           : editable && <Button size="sm" onClick={() => { onPick(p); onClose(); }}>{t('ws.swap')}</Button>}
                       </div>
+                      {/* also when this item already has it: the others of the category may not */}
+                      {pickAll && (
+                        <Button size="sm" variant="ghost" className="mt-1.5 w-full" onClick={() => { pickAll(p); onClose(); }}>
+                          {t('ws.pickForAll', { count: sameCount, category: element.category.name })}
+                        </Button>
+                      )}
                     </li>
                   );
                 })}

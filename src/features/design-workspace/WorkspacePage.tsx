@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Box, Image as ImageIcon, Info, PanelLeftOpen, Sparkles, Upload, X } from 'lucide-react';
+import { ArrowRight, Box, Image as ImageIcon, Info, PanelLeftOpen, Sparkles, Upload, X } from 'lucide-react';
 import { Avatar, Banner, Button, ErrorState, Field, Input, Modal, Skeleton, StatusChip, Textarea, Z, avatarLabels, toast } from '@/components/ui';
 import { downloadFile, revokeBlobUrls } from '@/services/authService';
 import { errorText, formatDate, formatDateTime, formatMoney, isNetworkError, milestoneUnpaidText, t } from '@/i18n';
@@ -11,7 +11,7 @@ import { milestoneClear } from '@/features/quotations/handoverRules';
 import { projectApi } from '@/features/projects/projectApi';
 import { useProjectConcepts } from '@/features/concepts/useProjectConcepts';
 import { designApi } from './designApi';
-import { approveBlockers, awaitingNotice, can, CLEAR_CANVAS, discardErrorText, draftAddressedNotes, revisionMode, commentPlaceholder, commentThreads, compareCandidates, newUploadRow, pickCompareTarget, resolveProjectRole, isOffTeam, ignoredByRoom, uploadFloors, uploadRowErrors, elementName, formatTime, latestVersion, targetInVersion, versionLabel, isNotChosenItem, isUnknownItem, pinPoint, pinsToShow, isAutoApproved, paymentState, payUrl, reviewDue, stageMilestone } from './logic';
+import { approveBlockers, awaitingNotice, dropPatch, firstOwnRoom, nextUnchosen, selectionProgress, stepHint, can, CLEAR_CANVAS, discardErrorText, draftAddressedNotes, revisionMode, commentPlaceholder, commentThreads, compareCandidates, newUploadRow, pickCompareTarget, resolveProjectRole, isOffTeam, ignoredByRoom, uploadFloors, uploadRowErrors, elementName, formatTime, latestVersion, targetInVersion, versionLabel, isNotChosenItem, isUnknownItem, pinPoint, pinsToShow, isAutoApproved, paymentState, payUrl, reviewDue, sameCategoryIds, stageMilestone } from './logic';
 import type { Action, CanvasUi, CommentThread, UploadRow } from './logic';
 import { NotOnTeam } from '@/features/projects/NotOnTeam';
 import { CommentPanel, ProposalChip } from './CommentPanel';
@@ -38,13 +38,13 @@ import type { ComboPreview, ComboStart } from './AiComboPanel';
 import type { AiAcceptance, AiRecommendation, AiRecommendationCandidate } from '@/features/ai/recommendationApi';
 import { ELEMENTS_MAX, REC_ERRORS, VARIANT_KEYS, applyAcceptance, dropInvalidRecommendations, isRecommendable, previewPatches, togglePick, unchosenCount, withRecommendations } from '@/features/ai/recommendationLogic';
 import type { AiSources } from '@/features/ai/recommendationLogic';
-import { CountBadge } from './wsUi';
+import { CountBadge, StepHint } from './wsUi';
 import { floatIconBtn, iconBtn } from './wsClasses';
-import { applyLayout, draftChangeCount, draftPatches, droppedItemNames, foldOwnDrafts, hasLayoutChanges, isAddedItem, layoutLines, layoutTarget, localChangesInRoom, skippedRoomNames, mergePatches, mergeSummary, olderVersionDraftSource, previewHighlight, signedVnd, withPatches } from './roomDrafts';
+import { applyLayout, draftChangeCount, draftPatches, droppedItemNames, foldOwnDrafts, isAddedItem, layoutLines, layoutTarget, localChangesInRoom, skippedRoomNames, mergePatches, mergeSummary, olderVersionDraftSource, previewHighlight, signedVnd, withPatches } from './roomDrafts';
 import type { ChangeLine, MemberDraftRow, Patches } from './roomDrafts';
 import { boxOf, elementRoom, floorRooms, roomAt } from './rooms';
 import type { RoomInfo } from './rooms';
-import type { AcceptedLayoutChange, Comment, CommentTarget, DesignElement, DesignVersion, Floor, IgnoredLayoutChange, Project, ProductOption, RevisionLimit, RevisionType, Role, RoomDraft, UploadIgnoredChange, VersionSummary, VersionType } from './types';
+import type { AcceptedLayoutChange, Comment, CommentTarget, DesignElement, DesignVersion, Floor, IgnoredLayoutChange, LayoutMerge, Project, ProductOption, RevisionLimit, RevisionType, Role, RoomDraft, UploadIgnoredChange, VersionSummary, VersionType } from './types';
 
 /** Workspace steps (steps.workspace): Concept, Layout, Products, Quotation, Approved. Completed = all done. */
 const STEP_OF: Partial<Record<Project['status'], number>> = { IN_DESIGN: 1, PRODUCT_SELECTION: 2, QUOTING: 3, COMPLETED: 5 };
@@ -131,12 +131,23 @@ function AddressedPicker({ threads, value, onChange, invalid = [] }: { threads: 
   );
 }
 
-function UploadDialog({ floors, first, latest, limit, major, wallHeight, threads, onClose, onDone, projectId }: {
+/** Drafts' layout changes that could not be laid on the file (Merge & save, or the Lead's upload); '' when none. */
+const layoutSkippedText = (lm: LayoutMerge | null | undefined) => {
+  const s = lm?.skipped ?? [];
+  return s.length ? t('drafts.layoutSkipped', { n: s.length, items: s.map((x) => x.block_name).join(', ') }) : '';
+};
+
+/** What the Lead's upload made: the version, plus the Member drafts merged into it and their changes left out. */
+type UploadedVersion = DesignVersion & { merged_draft_ids?: string[]; layout_merge?: LayoutMerge | null };
+
+function UploadDialog({ floors, first, latest, limit, major, wallHeight, threads, readyDrafts, onClose, onDone, projectId }: {
   /** Every floor of the home; drawn = the version has a drawing of it (uploadFloors). */
   floors: (Floor & { drawn: boolean })[]; first: boolean; latest: boolean; limit: RevisionLimit | null; major: { ok: boolean; reason?: string }; wallHeight: number;
   threads: Comment[]; projectId: string; onClose: () => void;
+  /** Members' drafts marked ready on the version on screen: offered to merge into the new version. */
+  readyDrafts: Pick<RoomDraft, 'id' | 'room_name' | 'designer_name'>[];
   /** addedLevel: the last floor this upload created, to open it next. */
-  onDone: (v: DesignVersion, addedLevel: number | null) => void;
+  onDone: (v: UploadedVersion, addedLevel: number | null) => void;
 }) {
   const [rows, setRows] = useState<UploadRow<File>[]>(() => [...floors].sort((a, b) => a.level - b.level)
     .map((f) => ({ key: f.id, floor_id: f.id, level: f.level, name: f.name, floor_height_mm: f.floor_height_mm, file: null, drawn: f.drawn })));
@@ -145,6 +156,8 @@ function UploadDialog({ floors, first, latest, limit, major, wallHeight, threads
   const [wall, setWall] = useState(wallHeight);
   const patch = (key: string, p: Partial<UploadRow<File>>) => setRows((list) => list.map((r) => (r.key === key ? { ...r, ...p } : r)));
   const [ticked, setTicked] = useState<string[]>([]);
+  /** Merge the ready Member drafts into this upload (on by default). */
+  const [mergeDrafts, setMergeDrafts] = useState(true);
   const [error, setError] = useState('');
   // 422 CONCEPT_NOT_APPROVED on the first layout: also link to the project's concept card
   const [conceptMissing, setConceptMissing] = useState(false);
@@ -152,7 +165,7 @@ function UploadDialog({ floors, first, latest, limit, major, wallHeight, threads
   // A missing file is only reported after trying to submit: a new row always starts without one.
   const [tried, setTried] = useState(false);
   /** Made, but changes in rooms assigned to Members were left out: shown before the new version opens. */
-  const [result, setResult] = useState<{ version: DesignVersion; addedLevel: number | null; ignored: UploadIgnoredChange[] } | null>(null);
+  const [result, setResult] = useState<{ version: UploadedVersion; addedLevel: number | null; ignored: UploadIgnoredChange[] } | null>(null);
   const rowErrors = uploadRowErrors(rows);
   const addFloor = () => setRows([...rows, newUploadRow(rows)]);
   const submit = async () => {
@@ -164,7 +177,8 @@ function UploadDialog({ floors, first, latest, limit, major, wallHeight, threads
     if (!list.length) return setError(t('upload.errNoFile'));
     setBusy(true);
     try {
-      const { ignored_changes: ignored, ...v } = await designApi.uploadDxf(projectId, { title: title.trim(), revision_type: first ? null : revision, wall_height_m: wall, files: list, addressed_comment_ids: ticked });
+      const { ignored_changes: ignored, ...v } = await designApi.uploadDxf(projectId, { title: title.trim(), revision_type: first ? null : revision, wall_height_m: wall, files: list, addressed_comment_ids: ticked,
+        room_draft_ids: mergeDrafts ? readyDrafts.map((d) => d.id) : [] });
       const addedLevel = list.filter((r) => !r.floor_id).at(-1)?.level ?? null;
       if (ignored.length) { setResult({ version: v, addedLevel, ignored }); setBusy(false); return; }
       onDone(v, addedLevel);
@@ -238,6 +252,18 @@ function UploadDialog({ floors, first, latest, limit, major, wallHeight, threads
           <p className="text-xs text-subtext">{t('upload.memberRoomsHint')}</p>
           <Button block onClick={addFloor}>{t('upload.addFloor')}</Button>
         </div>
+        {!!readyDrafts.length && (
+          <fieldset className="rounded-lg border border-line p-3">
+            <label className="flex items-start gap-2 text-sm font-medium text-ink">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-line-strong" checked={mergeDrafts} onChange={(e) => setMergeDrafts(e.target.checked)} />
+              <span className="min-w-0">{t('upload.mergeDrafts', { n: readyDrafts.length })}</span>
+            </label>
+            <ul className="ml-6 mt-1 space-y-0.5 text-xs text-ink-2">
+              {readyDrafts.map((d) => <li key={d.id} className="truncate">{d.room_name} · {d.designer_name}</li>)}
+            </ul>
+            <p className="ml-6 mt-1.5 text-xs text-subtext">{t('upload.mergeDraftsHint')}</p>
+          </fieldset>
+        )}
         <AddressedPicker threads={threads} value={ticked} onChange={setTicked} />
         {error && <ErrorState message={error} />}
         {error && conceptMissing && <Link to={`/designer/projects/${projectId}#concept`} className="text-sm font-semibold text-brand underline">{t('concepts.goToConcepts')}</Link>}
@@ -565,6 +591,31 @@ export function WorkspacePage() {
   const rooms = useMemo(() => (floor ? floorRooms(floor.scene_json) : []), [floor]);
   const room = rooms.find((r) => r.key === roomKey) ?? null;
 
+  // A Member opens each version on their first room, once: a room they pick later is never overridden.
+  /** Version the first-room jump was already made for. */
+  const autoRoomFor = useRef<string | null>(null);
+  /** Room id to open once its floor's rooms are on screen; tried once, then dropped. */
+  const pendingRoom = useRef<string | null>(null);
+  const assignedRoomIds = work.assignedRoomIds;
+  useEffect(() => {
+    if (!ready || !version) return;
+    if (isMember && autoRoomFor.current !== version.id && assignedRoomIds.length) {
+      autoRoomFor.current = version.id;
+      const target = firstOwnRoom(version.floors, assignedRoomIds);
+      if (target) {
+        pendingRoom.current = target.roomId;
+        if (target.floorId !== floorId) { setFloorId(target.floorId); return; }
+      }
+    }
+    if (!pendingRoom.current) return;
+    const r = rooms.find((x) => x.room_id === pendingRoom.current);
+    pendingRoom.current = null;
+    if (!r) return;
+    setRoomKey(r.key);
+    setView2d(roomView(r));
+    setRightTab('room');
+  }, [ready, version, isMember, assignedRoomIds, floorId, rooms]);
+
   if (offTeam) return <div className="min-h-dvh bg-canvas p-6"><NotOnTeam /></div>;
   if (error && !ready) {
     return (
@@ -650,6 +701,11 @@ export function WorkspacePage() {
   const focus = selThread && selPoint && threadFloor(selThread) === floorId ? { key: `${selThread.root.id}-${floorId}`, ...selPoint } : null;
   const selElement = elements.find((e) => e.id === selEl) ?? null;
   const editable = !previewing && !!selElement && allow('editItem', selElement.room_id).ok;
+  // "Use for all": every floor of the version on screen; items a DXF upload adds have no product to pick (as onPick)
+  const selCategory = editable ? selElement?.category ?? null : null;
+  const sameItems = selCategory
+    ? sameCategoryIds(elements.filter((e) => !isAddedItem(e.id)), selCategory.id, (roomId) => allow('editItem', roomId).ok)
+    : [];
   const ownerOfRoom = (roomId: string | null | undefined) => (roomId ? work.ownerOf.get(roomId) : undefined);
   const itemOwner = ownerOfRoom(selElement?.room_id);
   const roomOwner = ownerOfRoom(room?.room_id);
@@ -666,19 +722,18 @@ export function WorkspacePage() {
   const leadCount = Object.keys(work.leadWork).length;
   const summary = reviewing ? mergeSummary(baseElements, work.readyDrafts, work.leadWork) : null;
   const mergeChange = mergeCompareOn && selElement ? summary?.lines.find((l) => l.elementId === selElement.id) : undefined;
-  /** Merging an uploaded DXF makes an UPLOAD version: the backend always counts it as one Major round. */
-  // At Layout every merge is a layout merge: drafts there only hold DXF changes.
-  const mergingLayout = reviewing && (layoutStage || !!summary?.hasLayout || hasLayoutChanges(work.ownDrafts));
+  /** Major rounds of the stage on screen (2D: LAYOUT_2D, 3D: RENDER_3D), for the Save dialog's Minor / Major choice. */
   const stageLimit = (version && limits[version.version_type]) ?? null;
   /** System-made version the Lead has not submitted yet: the Products version, or a layout the homeowner reopened. */
   const awaiting = !!version?.awaiting_designer;
-  /** Only the first save of the Products version is free (Minor, no round); a reopened layout follows the normal rules. */
-  const saveMode = revisionMode(version, mergingLayout);
-  const layoutBlocked = mergingLayout && saveMode !== 'first' && stageLimit?.remaining === 0;
+  /**
+   * Only the first save of the Products version is free (Minor, no round). Every other save, merging moved items
+   * included, lets the Lead pick Minor or Major; with no Major round left Minor still saves.
+   */
+  const saveMode = revisionMode(version);
   /** Products: a new version needs the LAYOUT_2D installment paid (backend 422 PREVIOUS_MILESTONE_UNPAID). Not in the contract or cancelled: no block. */
   const awaitingLayoutPayment = version?.version_type === 'RENDER_3D' && !milestoneClear(stageMilestone(milestones, 'LAYOUT_2D')?.status);
-  // the unpaid installment comes first: it is what the Lead has to wait for
-  const saveBlockedReason = awaitingLayoutPayment ? milestoneUnpaidText('LAYOUT_2D') : layoutBlocked ? t('reasons.noMajorLeft') : undefined;
+  const saveBlockedReason = awaitingLayoutPayment ? milestoneUnpaidText('LAYOUT_2D') : undefined;
   /** Comments marked addressed in the drafts this Save merges: the backend marks them itself, so read-only in the dialog. */
   const draftNotes = reviewing ? draftAddressedNotes([...work.readyDrafts, ...work.ownDrafts.filter((d) => draftChangeCount(d) > 0)], openThreads.map((x) => x.root)) : [];
   /** Who has the room of that name, for "in Bedroom 2, assigned to An". A room given to nobody stays with the Lead. */
@@ -911,12 +966,11 @@ export function WorkspacePage() {
         if (r.changed) await designApi.saveRoomDraft(version!.id, r.draft.room_id, r.input);
         if (r.count && (r.changed || r.draft.status !== 'READY')) await designApi.markRoomDraftReady(version!.id, r.draft.room_id);
       }
-      const v = await designApi.saveEdits(version!.id, { title: text.trim(), revision_type: saveMode === 'first' ? 'MINOR' : mergingLayout ? 'MAJOR' : revision, edits: linked, choose_all_remaining: chooseAll > 0, addressed_comment_ids: addressed, room_draft_ids: [...work.readyDrafts, ...own.rooms.filter((r) => r.count).map((r) => r.draft)].map((d) => d.id) });
+      const v = await designApi.saveEdits(version!.id, { title: text.trim(), revision_type: saveMode === 'first' ? 'MINOR' : revision, edits: linked, choose_all_remaining: chooseAll > 0, addressed_comment_ids: addressed, room_draft_ids: [...work.readyDrafts, ...own.rooms.filter((r) => r.count).map((r) => r.draft)].map((d) => d.id) });
       const skipped = skippedRoomNames(v.skipped_room_ids, version!.floors);
-      const lostLayout = v.layout_merge?.skipped ?? [];
       const notices = [
         skipped.length ? t('workspace.skippedRooms', { rooms: skipped.join(', ') }) : '',
-        lostLayout.length ? t('drafts.layoutSkipped', { n: lostLayout.length, items: lostLayout.map((x) => x.block_name).join(', ') }) : '',
+        layoutSkippedText(v.layout_merge),
       ].filter(Boolean);
       if (notices.length) setNotice(notices.join(' '));
       setDraft({});
@@ -949,8 +1003,8 @@ export function WorkspacePage() {
       // The dialog stays open with everything typed; the backend names the refused ticks.
       const err = e as { code?: string; details?: { invalidCommentIds?: string[] } };
       if (err.code === 'INVALID_ADDRESSED_COMMENTS') setInvalidAddressed(err.details?.invalidCommentIds ?? []);
-      // out of Major rounds while merging moved items: the way out is to drop those drafts
-      setSaveError(err.code === 'REVISION_LIMIT_REACHED' && mergingLayout ? `${errorText(e)} ${t('drafts.discardMovedHint')}` : errorText(e));
+      // REVISION_LIMIT_REACHED (Major picked as the last round went): errorText says so, and Minor still saves
+      setSaveError(errorText(e));
     } finally { setBusy(false); }
   };
   const patchSelected = (patch: Partial<DesignElement>) => {
@@ -958,6 +1012,16 @@ export function WorkspacePage() {
     setDraft((d) => ({ ...d, [selEl]: { ...d[selEl], ...patch } }));
     // a product picked by hand is no longer the AI's suggestion
     if (patch.product) forgetAiSource(selEl);
+  };
+  /** patchSelected for several items at once ("Use for all"): one draft update. */
+  const patchMany = (ids: readonly string[], patch: Partial<DesignElement>) => {
+    if (!ids.length) return;
+    setDraft((d) => {
+      const next = { ...d };
+      for (const id of ids) next[id] = { ...d[id], ...patch };
+      return next;
+    });
+    if (patch.product) for (const id of ids) forgetAiSource(id);
   };
   function forgetAiSource(elementId: string) {
     setAiSources((s) => {
@@ -1082,9 +1146,10 @@ export function WorkspacePage() {
   };
   /** Floors that hold at least one of the Member's rooms. */
   const memberUploadFloors = (version?.floors ?? []).filter((f) => f.scene_json.rooms.some((r) => r.room_id && work.assignedRoomIds.includes(r.room_id)));
-  const downloadFloor = (v: Pick<DesignVersion, 'label' | 'floors'>, id: string | null) => {
+  /** Member: the floor's DXF with only the items of their rooms (walls and doors whole). */
+  const downloadRoomFloor = (v: Pick<DesignVersion, 'id' | 'label' | 'floors'>, id: string | null) => {
     const f = v.floors.find((x) => x.id === id) ?? v.floors[0];
-    if (f) downloadFile(f.file_url, `${v.label}-${f.name}.dxf`).catch((e) => setDialog({ kind: 'notice', title: t('workspace.downloadError'), body: errorText(e) }));
+    if (f) designApi.downloadRoomFile(v.id, f.id, `${v.label}-${f.name}-rooms.dxf`).catch((e) => setDialog({ kind: 'notice', title: t('workspace.downloadError'), body: errorText(e) }));
   };
   const uploadMemberDxf = async (file: File, floor: string | null, onProgress: (f: number) => void) => {
     const r = await designApi.uploadRoomDrafts(version!.id, file, floor, onProgress);
@@ -1143,6 +1208,13 @@ export function WorkspacePage() {
   const blockers = approveAction && ctx && approveState.reason ? approveBlockers(approveAction, ctx) : [];
   const roundLimit = version ? limits[version.version_type] : undefined;
   const noRoundsLeft = viewer.role === 'homeowner' && approveVisible && roundLimit?.remaining === 0;
+  /**
+   * The bar's "Major revisions left", for every role. Not on the system-made Products version the Lead has not
+   * submitted yet (its first save uses no round), nor once the project is over.
+   */
+  const roundsChip = roundLimit && version && version.version_type !== 'CONCEPT'
+    && !(awaiting && version.version_type === 'RENDER_3D') && project.status !== 'COMPLETED' && project.status !== 'CANCELLED'
+    ? { remaining: roundLimit.remaining, limit: roundLimit.limit, stage: version.version_type } : null;
   const askApprove = () => {
     const layout = approveAction === 'approveLayout';
     const body = t(layout ? 'workspace.confirmLayoutBody' : 'workspace.confirmProductsBody');
@@ -1168,15 +1240,24 @@ export function WorkspacePage() {
       if (v.id !== version!.id) goVersionNow(v.id); else loadRef.current();
     } catch (e) {
       const code = (e as { code?: string }).code;
-      setReopenError(code === 'PROJECT_NOT_IN_PRODUCT_SELECTION' ? t('workspace.reopenErr') : errorText(e));
-      if (code === 'PROJECT_NOT_IN_PRODUCT_SELECTION') loadRef.current();
+      // PROJECT_NOT_IN_PRODUCT_SELECTION: the code this endpoint used before PROJECT_NOT_REOPENABLE
+      const notReopenable = code === 'PROJECT_NOT_REOPENABLE' || code === 'PROJECT_NOT_IN_PRODUCT_SELECTION';
+      setReopenError(code === 'REVISION_LIMIT_REACHED' ? t('workspace.reopenNoRounds') : notReopenable ? t('workspace.reopenErr') : errorText(e));
+      // the rounds left, the project stage or the quotation changed under us: show the page as it is now
+      if (notReopenable || code === 'REVISION_LIMIT_REACHED' || code === 'QUOTATION_ALREADY_ACCEPTED') loadRef.current();
     } finally { setBusy(false); }
   };
   const openReopen = () => { setReopenReason(''); setReopenError(''); setDialog({ kind: 'reopenLayout' }); };
-  const primary = allow('reopenLayout').ok ? (
-    <Button size="sm" variant="primary" onClick={openReopen}>{t('workspace.reopenLayout')}</Button>
+  const reopenState = allow('reopenLayout');
+  const memberUploads = isMember && allow('uploadRoomDxf').ok;
+  const primary = reopenState.ok || reopenState.reason ? (
+    // no major layout round left: shown greyed with why, like a blocked approve
+    <Button size="sm" variant="primary" disabled={!reopenState.ok} title={reopenState.reason} onClick={openReopen}>{t('workspace.reopenLayout')}</Button>
   ) : (allow('upload').ok || firstUploadReady) ? (
     <Button size="sm" variant="primary" onClick={() => setUploading(true)}><Upload aria-hidden className="h-4 w-4" />{t('workspace.uploadDxf')}</Button>
+  ) : memberUploads ? (
+    // Member at Layout: their own rooms' DXF is the job of this step
+    <Button size="sm" variant="primary" onClick={() => setDialog({ kind: 'memberUpload' })}><Upload aria-hidden className="h-4 w-4" />{t('drafts.uploadDxf')}</Button>
   ) : approveVisible && version ? (
     // below 1024px the reasons are in a drawer, so a blocked button still leads to them
     <Button size="sm" variant="primary" disabled={!approveState.ok && !narrow} title={approveState.reason} onClick={approveState.ok ? askApprove : goToDecision}>
@@ -1184,7 +1265,11 @@ export function WorkspacePage() {
     </Button>
   ) : null;
 
-  const downloadDxf = allow('download').ok && floor && version ? {
+  // a Member edits only their rooms: the bar's Download gives the same room file as the upload dialog
+  const downloadDxf = !floor || !version ? null : memberUploads ? {
+    label: t('drafts.downloadDxf'),
+    run: () => downloadRoomFloor(version, floor.id),
+  } : allow('download').ok ? {
     label: version.floors.length > 1 ? t('workspace.downloadDxfFloor', { floor: floor.name }) : t('workspace.downloadDxf'),
     run: () => downloadFile(floor.file_url, `${version.label}-${floor.name}.dxf`).catch((e) => setDialog({ kind: 'notice', title: t('workspace.downloadError'), body: errorText(e) })),
   } : null;
@@ -1260,6 +1345,37 @@ export function WorkspacePage() {
   /** Designer and staff read why the homeowner cannot approve yet, next to the bar's primary action. */
   const awaitingReason = awaiting && !readOnly && viewer.role !== 'homeowner' ? approveBlockers(approveAction ?? 'approveProducts', { role: viewer.role, awaitingDesigner: true })[0] ?? null : null;
 
+  /** Products, on the version being worked on: how many of the viewer's items have a product, and a way to the next one. */
+  const picking = isRender && !!version && newestRender?.id === version.id && !readOnly && !previewing && (leadEditing || memberDrafting);
+  const canPick = (e: DesignElement) => !isAddedItem(e.id) && allow('editItem', e.room_id).ok;
+  // floor by floor, room by room in drawing order, then the order the items come in
+  const floorLevel = new Map((version?.floors ?? []).map((f) => [f.id, f.level]));
+  const roomOrder = new Map((version?.floors ?? []).flatMap((f) => f.scene_json.rooms.flatMap((r, i) => (r.room_id ? [[r.room_id, i] as const] : []))));
+  const pickOrder = picking ? [...elements].sort((a, b) => (floorLevel.get(a.floor_id) ?? 0) - (floorLevel.get(b.floor_id) ?? 0)
+    || (roomOrder.get(a.room_id ?? '') ?? Infinity) - (roomOrder.get(b.room_id ?? '') ?? Infinity)) : [];
+  const progress = selectionProgress(pickOrder, canPick);
+  const showProgress = picking && progress.total > 0;
+  /** Selects the next item without a product (another floor or room if needed) and opens the catalog on it. */
+  const goNextUnchosen = () => {
+    if (holdQuick()) return;
+    const n = nextUnchosen(pickOrder, selEl, canPick);
+    if (!n) return;
+    // on this floor, a room on screen that does not hold the item gives way to the item's room
+    if (n.floor_id === floorId && room) {
+      const r = rooms.find((x) => x.key === elementRoom(rooms, n));
+      if (r && r.key !== room.key) { setRoomKey(r.key); setView2d(roomView(r)); }
+    }
+    clickElement(n);
+    setCatalogOpen(true);
+  };
+  /** Undo one item: its unsaved change goes, the rest of the draft stays (Lead and Member alike). */
+  const revertItem = (id: string) => {
+    setDraft((d) => dropPatch(d, id));
+    forgetAiSource(id);
+  };
+  const changedIds = new Set(Object.keys(draft));
+  const hintKey = version ? stepHint({ role: viewer.role, isLead: projectRole !== 'MEMBER', projectStatus: project.status, versionType: version.version_type, versionStatus: version.status, awaiting }) : null;
+
   return (
     <div className="grid h-dvh grid-rows-[56px_minmax(0,1fr)] overflow-hidden bg-canvas font-sans text-ink">
       <WorkspaceBar role={viewer.role} backTo={backTo} title={project.title} stage={version?.version_type ?? null}
@@ -1270,7 +1386,9 @@ export function WorkspacePage() {
         secondary={<Button size="sm" onClick={() => setInfoOpen(true)}><Info aria-hidden className="h-4 w-4" /><span className="hidden md:inline">{t('ws.projectInfo')}</span></Button>}
         onOpenLeft={() => openDrawer('left')} onOpenRight={() => openDrawer('right')} openComments={commentBadge}
         reviewNote={awaitingReason ? { text: awaitingReason, soon: false } : viewer.role === 'designer' && due ? { text: t('workspace.reviewDueDesigner', { date: formatDateTime(due.at) }), soon: due.soon } : null}
-        autoApproved={(id) => isAutoApproved(id, milestones)} />
+        autoApproved={(id) => isAutoApproved(id, milestones)}
+        readOnlyNote={viewer.role === 'staff' || viewer.role === 'admin' ? t('workspace.readOnly') : undefined}
+        rounds={roundsChip} />
 
       <div className={`relative grid min-h-0 grid-cols-1 ${cols}`}>
         {drawer && <div className={`fixed inset-0 ${Z.drawerBackdrop} bg-ink/30 lg:hidden`} onClick={() => setDrawer(null)} />}
@@ -1280,6 +1398,7 @@ export function WorkspacePage() {
           {version && floor ? (
             <FloorRoomTree floors={version.floors} floorId={floorId} onFloor={changeFloor} rooms={rooms} roomKey={roomKey}
               onRoom={(k) => { pickRoom(k); setDrawer(null); }} floorCounts={floorCounts} roomCounts={roomCounts}
+              mineIds={isMember ? work.assignedRoomIds : undefined}
               showFurniture={showFurniture} onShowFurniture={setShowFurniture} showLights={showLights} onShowLights={setShowLights} onCollapse={() => setLeftCollapsed(true)}
               roomMeta={viewer.role === 'designer' ? (r) => (!r.has_name && !r.room_id ? <span className="block truncate text-[11px] font-normal text-subtext">{t('team.unnamed')}</span> : null) : undefined}
               roomAction={viewer.role === 'designer' ? (r) => (r.room_id ? <>{aiRoomButton(r.room_id, r.name)}{ownerMenu(r.room_id, r.name)}</> : null) : undefined} />
@@ -1467,10 +1586,25 @@ export function WorkspacePage() {
         <aside ref={rightRef} tabIndex={-1} inert={narrow && drawer !== 'right'} aria-label={t('ws.panel')} className={`${drawerCls('right')} flex w-[90vw] max-w-sm flex-col border-l border-line lg:w-auto lg:max-w-none`}>
           {version ? (
             <>
+              {hintKey && <StepHint key={hintKey} storageKey={`ws.hint.${viewer.role}.${hintKey.split('.').pop()}`} text={t(hintKey)} />}
+              {showProgress && (
+                <div className="shrink-0 space-y-1.5 border-b border-line px-4 py-2">
+                  <div className="flex min-h-8 items-center justify-between gap-2">
+                    <span className="text-xs font-medium tabular-nums text-ink-2">{t('ws.progressChosen', { done: progress.done, total: progress.total })}</span>
+                    {progress.done === progress.total ? <StatusChip tone="green" label={t('ws.allChosen')} size="sm" /> : (
+                      <Button size="sm" variant="ghost" onClick={goNextUnchosen}>{t('ws.nextUnchosen')}<ArrowRight aria-hidden className="h-4 w-4" /></Button>
+                    )}
+                  </div>
+                  <div role="progressbar" aria-label={t('ws.progressChosen', { done: progress.done, total: progress.total })} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}
+                    className="h-1 overflow-hidden rounded-full bg-muted">
+                    <div className="h-full rounded-full bg-brand transition-[width]" style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+                  </div>
+                </div>
+              )}
               <PanelTabs items={tabs} value={activeTab} onChange={setRightTab} />
               <div className="min-h-0 flex-1 overflow-hidden">
                 {activeTab === 'room' && floor && (
-                  <RoomPanel room={room} floorName={floor.name} items={roomItems} selectedId={selEl} onSelect={clickElement} priced={isRender} role={viewer.role} aiTagged={isAiLinked} owner={roomOwner && { id: roomOwner.designerId, name: roomOwner.designerName, label: avatars[roomOwner.designerId] }}
+                  <RoomPanel room={room} floorName={floor.name} items={roomItems} selectedId={selEl} onSelect={clickElement} priced={isRender} role={viewer.role} aiTagged={isAiLinked} changedIds={changedIds} owner={roomOwner && { id: roomOwner.designerId, name: roomOwner.designerName, label: avatars[roomOwner.designerId] }}
                     ownerAction={room?.room_id && allow('assignRooms').ok ? ownerMenu(room.room_id, room.name, 'link') : undefined}
                     onTakeOver={room && canTakeOver(room.room_id) ? () => takeOverRoom(room.room_id!) : undefined} />
                 )}
@@ -1482,7 +1616,10 @@ export function WorkspacePage() {
                     noteAvatar={itemOwner ? <Avatar id={itemOwner.designerId} name={itemOwner.designerName} label={avatars[itemOwner.designerId]} /> : undefined}
                     onTakeOver={selElement && canTakeOver(selElement.room_id) ? () => takeOverRoom(selElement.room_id!) : undefined}
                     change={mergeChange ? <ChangeSummary line={mergeChange} /> : aiLinked ? <p className="text-xs text-ink-2">{t('aiCombo.fromAi')}</p> : undefined}
-                    onSuggest={allow('suggestProduct').ok && canComment ? suggestProduct : undefined} />
+                    onSuggest={allow('suggestProduct').ok && canComment ? suggestProduct : undefined}
+                    // one "next item" on screen: the progress strip's when it shows
+                    onNextUnchosen={showProgress ? undefined : goNextUnchosen}
+                    onRevert={editable && selElement && draft[selElement.id] ? () => revertItem(selElement.id) : undefined} />
                 )}
                 {activeTab === 'comments' && (
                   <CommentPanel threads={threads} me={viewer.role} floors={version.floors} floorId={floorId} labels={labels} selectedId={selComment}
@@ -1541,7 +1678,7 @@ export function WorkspacePage() {
                     {leadCount ? t('items.draft', { n: leadCount }) : work.readyDrafts.length ? t('drafts.readyCount', { n: work.readyDrafts.length }) : t('ws.noDraft')}
                   </span>
                   {leadCount > 0 && <Button size="sm" variant="ghost" onClick={discardLeadWork} disabled={busy}>{t('items.discard')}</Button>}
-                  <Button size="sm" variant={leadCount || work.readyDrafts.length ? 'primary' : 'secondary'} disabled={(!leadCount && !work.readyDrafts.length) || layoutBlocked || awaitingLayoutPayment} loading={busy}
+                  <Button size="sm" variant={leadCount || work.readyDrafts.length ? 'primary' : 'secondary'} disabled={(!leadCount && !work.readyDrafts.length) || awaitingLayoutPayment} loading={busy}
                     title={saveBlockedReason}
                     onClick={() => openSave('', 0)}>
                     {busy ? t('common.saving') : work.readyDrafts.length ? t('drafts.mergeSave') : t('common.save')}
@@ -1553,7 +1690,7 @@ export function WorkspacePage() {
                   <span className={`min-w-0 flex-1 truncate text-[13px] ${work.readyDrafts.length ? 'font-medium text-ink' : 'text-subtext'}`}>
                     {work.readyDrafts.length ? t('drafts.readyCount', { n: work.readyDrafts.length }) : t('drafts.noneReady')}
                   </span>
-                  <Button size="sm" variant="primary" disabled={!work.readyDrafts.length || layoutBlocked || awaitingLayoutPayment} loading={busy}
+                  <Button size="sm" variant="primary" disabled={!work.readyDrafts.length || awaitingLayoutPayment} loading={busy}
                     title={saveBlockedReason} onClick={() => openSave('', 0)}>
                     {busy ? t('common.saving') : t('drafts.mergeSave')}
                   </Button>
@@ -1590,16 +1727,29 @@ export function WorkspacePage() {
       {infoOpen && <ProjectInfoDrawer project={project} role={viewer.role} onClose={() => setInfoOpen(false)} />}
       {catalogOpen && selElement?.category && (
         <CatalogDrawer element={{ ...selElement, category: selElement.category }} editable={editable}
-          onPick={(p) => patchSelected({ product: p, choice: 'CHOSEN' })} onClose={() => setCatalogOpen(false)} />
+          onPick={(p) => patchSelected({ product: p, choice: 'CHOSEN' })}
+          sameCount={sameItems.length}
+          onPickAll={(p) => {
+            patchMany(sameItems, { product: p, choice: 'CHOSEN' });
+            toast.success(t('ws.pickedForAll', { product: p.name, count: sameItems.length }));
+          }}
+          onClose={() => setCatalogOpen(false)} />
       )}
       {uploading && (
         <UploadDialog projectId={projectId} floors={uploadFloors(apartmentFloors, version?.floors ?? [])} first={!layoutVersions.length}
           latest={!version || version.id === layoutVersions[0]?.id} limit={limits.LAYOUT_2D ?? null} major={allow('majorRevision')}
           wallHeight={version?.floors[0]?.scene_json.wall_height ?? 2.7}
           threads={openThreads.map((x) => x.root)} onClose={() => setUploading(false)}
+          readyDrafts={reviewing ? work.readyDrafts : []}
           onDone={(v, addedLevel) => {
             pendingFloor.current = v.floors.find((f) => f.level === addedLevel)?.id ?? null;
             setUploading(false);
+            const merged = v.merged_draft_ids?.length ?? 0;
+            if (merged) toast.success(t('upload.mergedDrafts', { n: merged }));
+            // drafts' changes that could not be laid on the file: said the same way as after Merge & save, never dropped silently
+            const lost = layoutSkippedText(v.layout_merge);
+            if (lost) setNotice(lost);
+            // the reload drops the merged drafts from the drafts bar
             goVersionNow(v.id);
           }} />
       )}
@@ -1666,6 +1816,8 @@ export function WorkspacePage() {
           <Button variant="primary" loading={busy} disabled={!reopenReason.trim()} onClick={reopenLayout}>{t('workspace.reopenConfirm')}</Button>
         </>}>
           <p className="mb-3 text-sm text-ink-2">{t('workspace.reopenBody')}</p>
+          {limits.LAYOUT_2D && <p className="mb-3 text-sm font-medium text-ink">{t('workspace.reopenUsesRound', { remaining: limits.LAYOUT_2D.remaining, limit: limits.LAYOUT_2D.limit })}</p>}
+          {project.status === 'QUOTING' && <div className="mb-3"><Banner tone="amber">{t('workspace.reopenQuotingWarn')}</Banner></div>}
           <Field label={t('workspace.reopenReason')}>
             {(f) => <Textarea {...f} autoFocus rows={3} maxLength={2000} value={reopenReason} onChange={(e) => setReopenReason(e.target.value)} />}
           </Field>
@@ -1675,11 +1827,11 @@ export function WorkspacePage() {
       {dialog?.kind === 'memberUpload' && version && (
         <MemberDxfUploadDialog floors={memberUploadFloors.map((f) => ({ id: f.id, name: f.name }))} multiFloor={version.floors.length > 1}
           initialFloorId={floorId} onClose={closeDialog} onUpload={uploadMemberDxf}
-          onDownload={(id) => downloadFloor(version, id)}
+          onDownload={(id) => downloadRoomFloor(version, id)}
           onDownloadLatest={async (id, fl) => {
             setDialog(null);
             if (!id) { loadRef.current(); return; }
-            try { downloadFloor(await designApi.getVersion(id), fl); } finally { goVersion(id); }
+            try { downloadRoomFloor(await designApi.getVersion(id), fl); } finally { goVersion(id); }
           }}
           onForbidden={() => { setDialog(null); loadRef.current(); }} />
       )}
@@ -1697,19 +1849,13 @@ export function WorkspacePage() {
       {dialog?.kind === 'save' && version && (
         <Modal title={t('workspace.saveTitle')} size="md" onClose={closeDialog} footer={<>
           <Button onClick={closeDialog}>{t('common.cancel')}</Button>
-          <Button variant="primary" loading={busy} disabled={!text.trim() || layoutBlocked} title={layoutBlocked ? t('reasons.noMajorLeft') : undefined} onClick={saveDraft}>{busy ? t('common.saving') : t('common.save')}</Button>
+          <Button variant="primary" loading={busy} disabled={!text.trim()} onClick={saveDraft}>{busy ? t('common.saving') : t('common.save')}</Button>
         </>}>
           <div className="space-y-4">
             <Field label={t('workspace.titleLabel')}>{(f) => <Input {...f} autoFocus value={text} maxLength={255} onChange={(e) => setText(e.target.value)} placeholder={t('workspace.savePlaceholder')} />}</Field>
             {saveMode === 'first' ? (
               <p className="rounded-lg border border-line bg-canvas px-3 py-2 text-[13px] text-ink-2">{t('workspace.firstSubmission')}</p>
-            ) : saveMode === 'layoutMajor' ? (
-              <p className={`rounded-lg border px-3 py-2 text-[13px] ${layoutBlocked ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-line bg-canvas text-ink-2'}`}>
-                {layoutBlocked ? `${t('reasons.noMajorLeft')} ${t('drafts.discardMovedHint')}`
-                  : layoutStage ? t('drafts.layoutRevision', { used: (stageLimit?.used ?? 0) + 1, max: stageLimit?.limit ?? '—' })
-                  : t('drafts.majorUse', { used: stageLimit?.used ?? 0, max: stageLimit?.limit ?? '—' })}
-              </p>
-            ) : <RevisionPicker value={revision} onChange={setRevision} limit={limits.RENDER_3D ?? null} major={allow('majorRevision')} />}
+            ) : <RevisionPicker value={revision} onChange={setRevision} limit={stageLimit} major={allow('majorRevision')} />}
             {assignAfterSave && <Banner>{t('team.assignAfterSave', { room: assignAfterSave.roomName, name: assignAfterSave.designerName })}</Banner>}
             {chooseAll > 0 && <Banner tone="amber">{t('workspace.keepRemainingBody', { n: chooseAll })}</Banner>}
             {!layoutStage && (leadCount > 0 || !work.readyDrafts.length) && <p className="text-xs text-subtext">{t('workspace.draftCount', { n: leadCount })}</p>}

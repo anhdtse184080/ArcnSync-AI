@@ -93,3 +93,16 @@ export function sumMoney(values: (string | null | undefined)[]): string {
 
 /** Price of one item in the draft: line total from the backend, else the unit price of the chosen product. */
 export const itemPrice = (e: Pick<DesignElement, 'line_total' | 'product'>) => e.line_total ?? e.product?.unit_price ?? null;
+
+/** Items that read the same in a list: same block, same product (none = not chosen yet) and same choice. */
+export interface ItemGroup<T> { key: string; items: T[] }
+/** Groups identical items ("Dining chair ×4"), in the order each group first appears. */
+export function groupItems<T extends Pick<DesignElement, 'block_name' | 'product' | 'choice'>>(items: readonly T[]): ItemGroup<T>[] {
+  const groups = new Map<string, T[]>();
+  for (const e of items) {
+    const key = `${e.block_name}|${e.product?.id ?? '-'}|${e.choice ?? '-'}`;
+    const g = groups.get(key);
+    if (g) g.push(e); else groups.set(key, [e]);
+  }
+  return [...groups].map(([key, g]) => ({ key, items: g }));
+}

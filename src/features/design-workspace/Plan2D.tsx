@@ -3,6 +3,7 @@ import type { MouseEvent, PointerEvent, Ref } from 'react';
 import { t } from '@/i18n';
 import type { DesignElement, Pt, VersionFloor } from './types';
 import { DIFF_COLORS, isUnknownItem } from './logic';
+import { floorSlabs, railingSegments, stairSteps, stairTreadLines, structurePoints } from './structure';
 import type { DiffKind } from './logic';
 import { clusterPins, frame, MAX_ZOOM, STAGE_BG, wheelFactor, zoomLevel, zoomViewAt } from './view';
 import type { PinGroup, ViewBox } from './view';
@@ -47,6 +48,18 @@ interface Props {
 
 const PAPER = '#ffffff';
 const INK = '#2b3445';
+/** Slabs outside the walls (balconies): a light floor tone, so they read as floor and not as the stage. */
+const SLAB_FILL = '#efe9dd';
+const STAIR_LINE = '#6b7280';
+/** Half the gap between a railing's two thin lines, metres. */
+const RAIL_HALF = 0.025;
+
+/** A railing piece as two thin parallel lines, RAIL_HALF either side of it. */
+const railLines = ([a, b]: [Pt, Pt]): [Pt, Pt][] => {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const nx = (-(b[1] - a[1]) / len) * RAIL_HALF, ny = ((b[0] - a[0]) / len) * RAIL_HALF;
+  return [[[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny]], [[a[0] - nx, a[1] - ny], [b[0] - nx, b[1] - ny]]];
+};
 /** Selection and pins: --pri of globals.css. */
 const PRI = '#5B6B3A';
 
@@ -61,9 +74,12 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const fit = useMemo(
-    () => frame([...s.walls.flatMap((w) => w.outer), ...s.wall_segments.flat(), ...elements.map((e) => [e.position.x, e.position.y] as Pt)]),
+    () => frame([...s.walls.flatMap((w) => w.outer), ...s.wall_segments.flat(), ...structurePoints(s), ...elements.map((e) => [e.position.x, e.position.y] as Pt)]),
     [s, elements],
   );
+  const slabs = useMemo(() => floorSlabs(s), [s]);
+  const rails = useMemo(() => (s.railings ?? []).flatMap((r) => railingSegments(r).flatMap(railLines)), [s]);
+  const stairs = useMemo(() => (s.stairs ?? []).map((poly) => ({ poly, treads: stairTreadLines(stairSteps(poly)) })), [s]);
   const [inner, setInner] = useState<ViewBox | null>(null);
   const controlled = onViewChange !== undefined;
   const view = controlled ? viewProp ?? null : inner;
@@ -203,7 +219,8 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
     <div className={`relative h-full w-full select-none overflow-hidden ${interactive ? '' : 'pointer-events-none'}`} style={{ background: STAGE_BG }}>
       <svg ref={svgRef} className="h-full w-full touch-none overscroll-contain" viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
         {...(interactive ? { onPointerDown: onDown, onPointerMove: onMove, onClick: onBgClick } : { 'aria-hidden': true })}>
-        {/* paper under the floor so the drawing stands out from the warm grey stage */}
+        {/* slabs (balconies) under everything; then paper under the floor so the drawing stands out from the warm grey stage */}
+        {slabs.map((p, i) => <path key={`slab${i}`} fill={SLAB_FILL} d={ring(p)} className="pointer-events-none" />)}
         {s.walls.map((w, i) => <path key={`p${i}`} fill={PAPER} d={ring(w.outer)} />)}
         {room && <path d={ring(room)} fill={PRI} fillOpacity={0.08} stroke={PRI} strokeWidth={2} vectorEffect="non-scaling-stroke" className="pointer-events-none" />}
         {s.walls.map((w, i) => (
@@ -220,6 +237,17 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
               : <path d={`M0,${-s.wall_thickness / 4}H${o.width}M0,${s.wall_thickness / 4}H${o.width}`} stroke="#0ea5e9" vectorEffect="non-scaling-stroke" />}
           </g>
         ))}
+        {stairs.map(({ poly, treads }, i) => (
+          <g key={`stair${i}`} className="pointer-events-none" stroke={STAIR_LINE} fill="none">
+            <path d={ring(poly)} strokeWidth={1.2} vectorEffect="non-scaling-stroke" />
+            {treads.map(([[x1, y1], [x2, y2]], j) => <line key={j} x1={x1} y1={-y1} x2={x2} y2={-y2} strokeWidth={0.75} vectorEffect="non-scaling-stroke" />)}
+          </g>
+        ))}
+        {rails.length > 0 && (
+          <g className="pointer-events-none" stroke={INK}>
+            {rails.map(([[x1, y1], [x2, y2]], i) => <line key={i} x1={x1} y1={-y1} x2={x2} y2={-y2} strokeWidth={0.75} vectorEffect="non-scaling-stroke" />)}
+          </g>
+        )}
         {ghosts?.filter((g) => g.element.floor_id === floor.id).map(({ id, element: e }) => (
           <rect key={id} transform={`translate(${e.position.x} ${-e.position.y}) rotate(${-e.position.rotation_deg})`} className="pointer-events-none"
             x={-e.width_mm / 2000} y={-e.depth_mm / 2000} width={e.width_mm / 1000} height={Math.max(e.depth_mm / 1000, 0.04)}

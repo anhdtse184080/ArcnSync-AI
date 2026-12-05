@@ -72,9 +72,12 @@ export function MemberDxfUploadDialog({ floors, multiFloor, initialFloorId, onCl
       <Button variant="primary" loading={busy} disabled={!file} onClick={submit}>{t('drafts.upload')}</Button>
     </>}>
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-canvas px-3 py-2.5">
-          <p className="min-w-0 flex-1 text-[13px] text-ink-2">{t('drafts.uploadHint')}</p>
-          <Button size="sm" onClick={() => onDownload(floorId)} disabled={busy}><Download aria-hidden className="h-3.5 w-3.5" />{t('drafts.downloadDxf')}</Button>
+        <div className="rounded-lg border border-line bg-canvas px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="min-w-0 flex-1 text-[13px] text-ink-2">{t('drafts.uploadHint')}</p>
+            <Button size="sm" onClick={() => onDownload(floorId)} disabled={busy}><Download aria-hidden className="h-3.5 w-3.5" />{t('drafts.downloadDxf')}</Button>
+          </div>
+          <p className="mt-1.5 text-xs text-subtext">{t('drafts.roomFileHint')}</p>
         </div>
         {floors.length > 1 && (
           <Field label={t('drafts.floor')}>

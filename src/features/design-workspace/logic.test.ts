@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approveBlockers, can, fitLightModel, ignoredByRoom, latestVersion, lightHeightMm, newUploadRow, pickCompareTarget, revisionMode, uploadFloorRefs, uploadFloors, uploadRowErrors, versionLabel } from './logic.ts';
+import { approveBlockers, can, dropPatch, elementName, elementSubline, firstOwnRoom, fitLightModel, nextUnchosen, sameCategoryIds, ignoredByRoom, latestVersion, lightHeightMm, newUploadRow, pickCompareTarget, revisionMode, roundsTone, selectionProgress, stepHint, uploadFloorRefs, uploadFloors, uploadRowErrors, versionLabel } from './logic.ts';
 import type { CanCtx, UploadRow } from './logic.ts';
+import type { DesignElement } from './types.ts';
 
 test('homeowners read "Design N", everyone else the internal label', () => {
   assert.equal(versionLabel('v3', 'homeowner'), 'Design 3');
@@ -84,23 +85,40 @@ test('a layout reopened by the homeowner is locked until the designer submits it
 test('save mode: only the first save of the Products version is "first"; a reopened layout follows the normal rules', () => {
   const products = { awaiting_designer: true, version_type: 'RENDER_3D' };
   const reopened = { awaiting_designer: true, version_type: 'LAYOUT_2D' };
-  assert.equal(revisionMode(products, true), 'first');
-  assert.equal(revisionMode(products, false), 'first');
-  assert.equal(revisionMode(reopened, true), 'layoutMajor');
-  assert.equal(revisionMode(reopened, false), 'pick');
-  assert.equal(revisionMode({ awaiting_designer: false, version_type: 'RENDER_3D' }, false), 'pick');
-  assert.equal(revisionMode(null, false), 'pick');
+  assert.equal(revisionMode(products), 'first');
+  // merging moved items no longer forces Major: the Lead picks
+  assert.equal(revisionMode(reopened), 'pick');
+  assert.equal(revisionMode({ awaiting_designer: false, version_type: 'RENDER_3D' }), 'pick');
+  assert.equal(revisionMode({ awaiting_designer: false, version_type: 'LAYOUT_2D' }), 'pick');
+  assert.equal(revisionMode(null), 'pick');
 });
 
-test('go back to the layout: homeowner, approved or older layout, only at Products', () => {
+test('go back to the layout: homeowner, approved or older layout, at Products or Quotation', () => {
   const at = (status: string, project: string, role: CanCtx['role'] = 'homeowner') =>
     can('reopenLayout', ctx({ role, version: { status: status as never, version_type: 'LAYOUT_2D' }, project: { status: project as never } })).ok;
   assert.equal(at('APPROVED', 'PRODUCT_SELECTION'), true);
   assert.equal(at('SUPERSEDED', 'PRODUCT_SELECTION'), true);
-  assert.equal(at('APPROVED', 'QUOTING'), false);
+  assert.equal(at('APPROVED', 'QUOTING'), true);
+  assert.equal(at('SUPERSEDED', 'QUOTING'), true);
+  assert.equal(at('APPROVED', 'IN_DESIGN'), false);
+  assert.equal(at('APPROVED', 'COMPLETED'), false);
   assert.equal(at('SUBMITTED', 'IN_DESIGN'), false);
   assert.equal(at('APPROVED', 'PRODUCT_SELECTION', 'designer'), false);
   assert.equal(can('reopenLayout', ctx({ version: { status: 'APPROVED', version_type: 'RENDER_3D' }, project: { status: 'PRODUCT_SELECTION' } })).ok, false);
+});
+
+test('go back to the layout uses a major layout round: none left shows why, some left or unknown is allowed', () => {
+  const reopen = (project: string, revisionsLeft: number | undefined, role: CanCtx['role'] = 'homeowner') =>
+    can('reopenLayout', ctx({ role, version: { status: 'APPROVED', version_type: 'LAYOUT_2D' }, project: { status: project as never }, revisionsLeft }));
+  for (const project of ['PRODUCT_SELECTION', 'QUOTING']) {
+    const none = reopen(project, 0);
+    assert.equal(none.ok, false, project);
+    assert.equal(none.reason, 'No major layout revisions are left, so the layout can\'t be reopened.', project);
+    assert.deepEqual(reopen(project, 2), { ok: true }, project);
+    assert.deepEqual(reopen(project, undefined), { ok: true }, project);
+  }
+  // not the homeowner's action at all: hidden, no reason
+  assert.deepEqual(reopen('PRODUCT_SELECTION', 0, 'designer'), { ok: false });
 });
 
 test('comments close on a layout once the project is past Layout', () => {
@@ -161,4 +179,95 @@ test('a light with no height is as tall as it is narrow, 300 mm when no size is 
   assert.equal(lightHeightMm(600, 200), 200);
   assert.equal(lightHeightMm(450, null), 450);
   assert.equal(lightHeightMm(undefined, 0), 300);
+});
+
+test('use for all: items of the same category the viewer may change, each once', () => {
+  const sofa = { id: 'c-sofa', code: 'SOFA', name: 'Sofa' }, lamp = { id: 'c-lamp', code: 'LAMP', name: 'Lamp' };
+  const el = (id: string, room_id: string | null, category: typeof sofa | null) => ({ id, room_id, category });
+  const items = [
+    el('s1', 'r1', sofa), el('s2', 'r2', sofa), el('l1', 'r1', lamp), el('s3', null, sofa), el('x', 'r1', null), el('s1', 'r1', sofa),
+  ];
+  // a Member with room r1 only
+  assert.deepEqual(sameCategoryIds(items, 'c-sofa', (room) => room === 'r1'), ['s1']);
+  // the Lead, every room
+  assert.deepEqual(sameCategoryIds(items, 'c-sofa', () => true), ['s1', 's2', 's3']);
+  assert.deepEqual(sameCategoryIds(items, 'c-lamp', () => true), ['l1']);
+  assert.deepEqual(sameCategoryIds(items, 'c-none', () => true), []);
+  assert.deepEqual(sameCategoryIds(items, 'c-sofa', () => false), []);
+});
+
+const floorOf = (id: string, level: number, rooms: (string | null)[]) => ({ id, level, scene_json: { rooms: rooms.map((room_id) => ({ room_id })) } });
+
+test('first own room: lowest floor first, drawing order, none without rooms', () => {
+  const floors = [floorOf('f2', 2, ['r3', 'r4']), floorOf('f1', 1, [null, 'r1', 'r2'])];
+  assert.deepEqual(firstOwnRoom(floors, ['r4', 'r2']), { floorId: 'f1', roomId: 'r2' });
+  assert.deepEqual(firstOwnRoom(floors, ['r4']), { floorId: 'f2', roomId: 'r4' });
+  assert.equal(firstOwnRoom(floors, []), null);
+  assert.equal(firstOwnRoom(floors, ['gone']), null);
+});
+
+const pick = (id: string, chosen: boolean, room = 'a', category = true) =>
+  ({ id, room, category: category ? { id: 'c', code: 'C', name: 'Chair' } : null, product: chosen ? ({ id: `p-${id}` } as never) : null });
+
+test('next unchosen: wraps around, skips chosen, non-editable and category-less items', () => {
+  const els = [pick('1', false), pick('2', true), pick('3', false, 'b'), pick('4', false), pick('5', false, 'a', false)];
+  const mine = (e: { room: string }) => e.room === 'a';
+  assert.equal(nextUnchosen(els, null, mine)?.id, '1');
+  assert.equal(nextUnchosen(els, '1', mine)?.id, '4');
+  assert.equal(nextUnchosen(els, '4', mine)?.id, '1');
+  assert.equal(nextUnchosen(els, 'gone', mine)?.id, '1');
+  assert.equal(nextUnchosen([pick('1', false)], '1', () => true), null);
+  assert.equal(nextUnchosen([pick('1', true)], null, () => true), null);
+});
+
+test('selection progress counts only items the viewer may choose for', () => {
+  const els = [pick('1', false), pick('2', true), pick('3', true, 'b'), pick('4', false, 'a', false)];
+  assert.deepEqual(selectionProgress(els, (e) => e.room === 'a'), { done: 1, total: 2 });
+  assert.deepEqual(selectionProgress([], () => true), { done: 0, total: 0 });
+});
+
+test('drop patch removes one item and keeps the object when there is nothing to drop', () => {
+  const p = { a: { name: 'x' }, b: { name: 'y' } };
+  assert.deepEqual(dropPatch(p, 'a'), { b: { name: 'y' } });
+  assert.equal(dropPatch(p, 'z'), p);
+});
+
+test('step hint per role and stage', () => {
+  const base = { isLead: false, projectStatus: 'IN_DESIGN', versionType: 'LAYOUT_2D' as const, versionStatus: 'SUBMITTED', awaiting: false };
+  assert.equal(stepHint({ ...base, role: 'homeowner' }), 'ws.hint.ownerLayout');
+  assert.equal(stepHint({ ...base, role: 'homeowner', projectStatus: 'PRODUCT_SELECTION', versionType: 'RENDER_3D', awaiting: true }), 'ws.hint.ownerWaiting');
+  assert.equal(stepHint({ ...base, role: 'homeowner', projectStatus: 'PRODUCT_SELECTION', versionType: 'RENDER_3D' }), 'ws.hint.ownerProducts');
+  assert.equal(stepHint({ ...base, role: 'designer', isLead: true }), 'ws.hint.leadLayout');
+  assert.equal(stepHint({ ...base, role: 'designer', isLead: true, projectStatus: 'PRODUCT_SELECTION' }), 'ws.hint.leadProducts');
+  assert.equal(stepHint({ ...base, role: 'designer' }), 'ws.hint.memberLayout');
+  assert.equal(stepHint({ ...base, role: 'designer', projectStatus: 'PRODUCT_SELECTION' }), 'ws.hint.memberProducts');
+  assert.equal(stepHint({ ...base, role: 'staff' }), 'ws.hint.viewOnly');
+  assert.equal(stepHint({ ...base, role: 'admin', projectStatus: 'COMPLETED' }), 'ws.hint.viewOnly');
+  assert.equal(stepHint({ ...base, role: 'designer', projectStatus: 'COMPLETED' }), null);
+  assert.equal(stepHint({ ...base, role: 'homeowner', versionStatus: 'APPROVED' }), null);
+});
+
+const item = (over: Partial<DesignElement>): DesignElement => ({
+  id: 'e', floor_id: 'f', room_id: null, dxf_handle: null, block_name: 'ARMCHAIR-0002', name: 'ARMCHAIR-0002', element_type: 'FURNITURE',
+  category: { id: 'c', code: 'ARMCHAIR', name: 'Armchair' }, default_model_url: null, position: { x: 0, y: 0, rotation_deg: 0 },
+  width_mm: 1, depth_mm: 1, height_mm: 1, overrides: null, choice: null, product: null, line_total: null, ...over,
+});
+
+test('homeowner never reads a block code', () => {
+  assert.equal(elementName(item({}), 'homeowner'), 'Armchair');
+  assert.equal(elementSubline(item({}), 'homeowner'), '');
+  const chosen = item({ product: { name: 'Lounge chair', supplier_name: 'Hoa Phat' } as DesignElement['product'] });
+  assert.equal(elementName(chosen, 'homeowner'), 'Lounge chair');
+  assert.equal(elementSubline(chosen, 'homeowner'), 'Hoa Phat');
+  assert.notEqual(elementName(item({ category: null }), 'homeowner'), 'ARMCHAIR-0002');
+  // the designer keeps the block name and the category line
+  assert.equal(elementName(item({}), 'designer'), 'ARMCHAIR-0002');
+  assert.equal(elementSubline(item({}), 'designer'), 'Armchair');
+});
+
+test('rounds chip tone: neutral with two or more left, amber on the last, rose with none', () => {
+  assert.equal(roundsTone(3), 'neutral');
+  assert.equal(roundsTone(2), 'neutral');
+  assert.equal(roundsTone(1), 'amber');
+  assert.equal(roundsTone(0), 'rose');
 });

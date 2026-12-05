@@ -10,6 +10,8 @@ import { ApiError, fetchBlobUrl } from '@/services/authService';
 import { t } from '@/i18n';
 import { designApi } from './designApi';
 import { fitLightModel, isApiModelPath } from './logic';
+import { floorSlabs, holesIn, pickLamps, polyBox, railingSegments, STAIR_STEPS, stairFlights, stairOpenings, stairSteps } from './structure';
+import type { Box2D } from './structure';
 import { ceilingHeight, MAX_ZOOM, MIN_ZOOM, STAGE_BG, wheelFactor } from './view';
 import type { ClickPoint } from './Plan2D';
 import type { DesignElement, Opening, Pt, VersionFloor } from './types';
@@ -112,16 +114,46 @@ function floorWood(): THREE.CanvasTexture {
   return woodTex;
 }
 /** Floor slab: wood planks on top, plain edge on the sides (BoxGeometry face order: +x, -x, +y, -y, +z, -z). */
-function slabBox(w: number, h: number, d: number) {
+/** Oak top and slab-edge sides. repeat: how often the 1.2 m tile shows across the material's UVs. */
+function slabMaterials(repeatX: number, repeatY: number) {
   const top = floorWood().clone();
-  top.repeat.set(w / 1.2, d / 1.2);
+  top.repeat.set(repeatX, repeatY);
   top.needsUpdate = true;
-  const edge = new THREE.MeshStandardMaterial({ color: SLAB_EDGE, roughness: 0.9 });
-  const wood = new THREE.MeshStandardMaterial({ map: top, roughness: 0.6 });
+  return { edge: new THREE.MeshStandardMaterial({ color: SLAB_EDGE, roughness: 0.9 }), wood: new THREE.MeshStandardMaterial({ map: top, roughness: 0.6 }) };
+}
+function slabBox(w: number, h: number, d: number) {
+  const { edge, wood } = slabMaterials(w / 1.2, d / 1.2);
   const m = own(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [edge, edge, wood, edge, edge, edge])) as THREE.Mesh;
   m.receiveShadow = true;
   return m;
 }
+/** Outline (DXF metres) with holes, extruded `thickness` up from y = 0 (rotateX turns DXF y into -z, as everywhere here). */
+function holedGeometry(poly: Pt[], holes: readonly Pt[][], thickness: number) {
+  const shape = new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(x, y)));
+  // ExtrudeGeometry winds the holes against the outline itself
+  for (const h of holes) shape.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+const boxPoly = (b: Box2D): Pt[] => [[b.minX, b.minY], [b.maxX, b.minY], [b.maxX, b.maxY], [b.minX, b.maxY]];
+/**
+ * A slab of any outline (balcony, scene slab, a floor with a stairwell), top at y = top. ExtrudeGeometry's cap UVs are
+ * the shape's metres. holes: stairwells, kept to the ones over this outline's box.
+ */
+function slabShape(poly: Pt[], thickness: number, top: number, holes: readonly Pt[][] = []) {
+  const geo = holedGeometry(poly, holesIn(holes, polyBox(poly)), thickness);
+  const { edge, wood } = slabMaterials(1 / 1.2, 1 / 1.2);
+  // groups: 0 = the two caps (top and bottom after rotateX), 1 = the sides
+  const m = own(new THREE.Mesh(geo, [wood, edge])) as THREE.Mesh;
+  m.position.y = top - thickness;
+  m.receiveShadow = true;
+  return m;
+}
+const RAIL_GLASS = { color: '#cfe3ea', transparent: true, opacity: 0.35, depthWrite: false, roughness: 0.1 } as const;
+const RAIL_METAL = '#3a3d42';
+/** Raised a little over the usual floor, which may run under a balcony too: no flicker where they overlap. */
+const SLAB_LIFT = 0.003;
 
 function disposeOwn(root: THREE.Object3D) {
   root.traverse((o) => {
@@ -237,6 +269,9 @@ const NIGHT_BG = '#15171c';
 const DAY_LAMPS = 8;
 /** Every fixture on a floor up to this; more would risk the shader limits of weaker GPUs. */
 const NIGHT_LAMPS = 16;
+/** Whole house: a few more, shared between the floors (pickLamps), so a floor out of view is not left dark. */
+const HOUSE_DAY_LAMPS = 12;
+const HOUSE_NIGHT_LAMPS = 24;
 /** A point light's shadow renders the scene six times. */
 const SHADOW_LAMPS = 3;
 
@@ -262,17 +297,27 @@ const castsShadow = (o: THREE.Object3D) => {
 };
 
 function applyLamps(c: Ctx, night: boolean, firstFloor?: string) {
-  const lamps: THREE.PointLight[] = [];
-  // the floor being looked at gets the lamps first: there is a cap on how many are on
-  const groups = [...c.content.children].sort((a, b) => Number(b.userData.floorId === firstFloor) - Number(a.userData.floorId === firstFloor));
-  groups.forEach((g) => g.traverse((o) => { if (o.userData.lamp) lamps.push(o as THREE.PointLight); }));
-  lamps.forEach((l, i) => {
-    l.visible = i < (night ? NIGHT_LAMPS : DAY_LAMPS);
+  // lamps of each floor group, in the order the floor was built
+  const groups = [...c.content.children];
+  const perFloor = groups.map((g) => {
+    const lamps: THREE.PointLight[] = [];
+    g.traverse((o) => { if (o.userData.lamp) lamps.push(o as THREE.PointLight); });
+    return lamps;
+  });
+  // There is a cap on how many are on, shared out floor by floor so every floor of the whole house keeps some light;
+  // the floor being looked at takes first in each round. Only the PointLight goes off: the fixture's glow stays.
+  const house = groups.length > 1;
+  const cap = night ? (house ? HOUSE_NIGHT_LAMPS : NIGHT_LAMPS) : (house ? HOUSE_DAY_LAMPS : DAY_LAMPS);
+  const first = groups.findIndex((g) => g.userData.floorId === firstFloor);
+  const on = pickLamps(perFloor.map((l) => l.length), cap, first);
+  perFloor.forEach((lamps, fi) => lamps.forEach((l, i) => {
+    l.visible = i < on[fi];
     l.color.set(night ? '#ffb46b' : '#fff1d6'); // about 2700K at night
     l.intensity = night ? 3 : 0.6;
     l.distance = night ? 9 : 4;
-    l.castShadow = night && i < SHADOW_LAMPS;
-  });
+    // shadows only on the floor in view, its first few lamps
+    l.castShadow = night && fi === first && i < Math.min(SHADOW_LAMPS, on[fi]);
+  }));
   c.hemi.intensity = night ? 0.12 : 1.6;
   c.sun.intensity = night ? 0.05 : 1.3;
   (c.scene.background as THREE.Color).set(night ? NIGHT_BG : STAGE_BG);
@@ -334,8 +379,12 @@ function loadModel(models: Ctx['models'], e: DesignElement, report: (id: string,
   });
 }
 
-/** storeySlab: thickness of the slab under an upper floor of the whole house, cut to its walls; none = the usual ground slab. */
-function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models'], alive: () => boolean, report: (id: string, issue: ModelIssue) => void, storeySlab?: number) {
+/**
+ * storeySlab: thickness of the slab under an upper floor of the whole house, cut to its walls; none = the usual ground slab.
+ * openings: stairwells cut out of this floor's slab (stairOpenings). flights: which of scene_json.stairs get steps
+ * (stairFlights); an entry that is false is left out, a missing one is drawn as before.
+ */
+function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models'], alive: () => boolean, report: (id: string, issue: ModelIssue) => void, storeySlab?: number, openings: Pt[][] = [], flights?: boolean[]) {
   const g = new THREE.Group();
   const s = f.scene_json;
   const wallMat = new THREE.MeshStandardMaterial({ color: WALL, roughness: 0.92 });
@@ -382,16 +431,58 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
     g.add(m);
   }
   const fb = storeySlab != null ? wallBounds(f) : null;
+  // With a stairwell the slab is the same rectangle with the hole cut out; without one it stays the box it always was.
   if (fb && storeySlab != null) {
-    const slab = slabBox(fb.w, storeySlab, fb.d);
-    slab.position.set(fb.cx, -storeySlab / 2, -fb.cy);
-    g.add(slab);
+    if (openings.length) {
+      g.add(slabShape(boxPoly({ minX: fb.cx - fb.w / 2, maxX: fb.cx + fb.w / 2, minY: fb.cy - fb.d / 2, maxY: fb.cy + fb.d / 2 }), storeySlab, 0, openings));
+    } else {
+      const slab = slabBox(fb.w, storeySlab, fb.d);
+      slab.position.set(fb.cx, -storeySlab / 2, -fb.cy);
+      g.add(slab);
+    }
   } else {
     const bb = new THREE.Box3().setFromObject(g);
     const size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
-    const slab = slabBox(size.x + 0.1, 0.05, size.z + 0.1);
-    slab.position.set(c.x, -0.025, c.z);
-    g.add(slab);
+    if (openings.length) {
+      // world z is -DXF y
+      g.add(slabShape(boxPoly({ minX: bb.min.x - 0.05, maxX: bb.max.x + 0.05, minY: -bb.max.z - 0.05, maxY: -bb.min.z + 0.05 }), 0.05, 0, openings));
+    } else {
+      const slab = slabBox(size.x + 0.1, 0.05, size.z + 0.1);
+      slab.position.set(c.x, -0.025, c.z);
+      g.add(slab);
+    }
+  }
+  // Slabs, railings and stairs: added after the usual floor above, so a drawing without them looks exactly as before.
+  for (const poly of floorSlabs(s)) g.add(slabShape(poly, storeySlab ?? 0.05, SLAB_LIFT, openings));
+  const railH = s.railing_height ?? 1.1;
+  const railMetal = new THREE.MeshStandardMaterial({ color: RAIL_METAL, metalness: 0.6, roughness: 0.4 });
+  for (const r of s.railings ?? []) {
+    for (const [a, b] of railingSegments(r)) {
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]), rot = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const mid: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      // frosted glass panel under a dark handrail, 5 cm thick
+      const glass = box(len, railH - 0.04, 0.05, RAIL_GLASS.color, RAIL_GLASS);
+      glass.position.set(mid[0], (railH - 0.04) / 2, -mid[1]);
+      glass.rotation.y = rot;
+      const rail = own(new THREE.Mesh(new THREE.BoxGeometry(len + 0.02, 0.04, 0.06), railMetal));
+      rail.position.set(mid[0], railH - 0.02, -mid[1]);
+      rail.rotation.y = rot;
+      g.add(glass, rail);
+    }
+  }
+  // stairs: solid blocks climbing one storey in STAIR_STEPS steps
+  const climb = storey(f);
+  const stairMat = new THREE.MeshStandardMaterial({ color: '#d9d2c5', roughness: 0.85 });
+  for (const [i, poly] of (s.stairs ?? []).entries()) {
+    // the top floor has nowhere to climb to, and a stairwell from below is a hole here, not a flight
+    if (flights?.[i] === false) continue;
+    for (const st of stairSteps(poly)) {
+      const h = (climb * (st.index + 1)) / STAIR_STEPS;
+      const m = own(new THREE.Mesh(new THREE.BoxGeometry(st.run, h, st.width), stairMat)) as THREE.Mesh;
+      m.position.set(st.center[0], h / 2, -st.center[1]);
+      m.rotation.y = st.rot;
+      g.add(m);
+    }
   }
 
   for (const e of els) {
@@ -627,8 +718,10 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
     c.content.clear();
     c.roomMark = null;
     const report = (id: string, issue: ModelIssue) => alive && setIssues((m) => (m[id] === issue ? m : { ...m, [id]: issue }));
+    // from every floor of the version, also when one floor is shown: floor 2 alone still opens down its stairwell
+    const holes = stairOpenings(floors), flights = stairFlights(floors);
     const add = (f: VersionFloor, y: number, slab?: number) => {
-      const g = buildFloor(f, elements.filter((e) => e.floor_id === f.id), c.models, () => alive, report, slab);
+      const g = buildFloor(f, elements.filter((e) => e.floor_id === f.id), c.models, () => alive, report, slab, holes.get(f.id), flights.get(f.id));
       g.position.y = y;
       g.userData.floorId = f.id;
       c.content.add(g);
@@ -678,7 +771,18 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
     }
     if (!ceiling || !bounds) return;
     // The underside gets almost no daylight from the scene's lights, so it carries its own glow; at night the lamps light it.
-    const slab = box(bounds.w, 0.06, bounds.d, '#f6f3ec', { emissive: '#f6f3ec', emissiveIntensity: lights ? 0.04 : 0.55 });
+    const look = { emissive: '#f6f3ec', emissiveIntensity: lights ? 0.04 : 0.55 };
+    // the stairwell of the floor above is open: the same hole as in that floor's slab, to see up through it
+    const above = [...floors].sort((a, b) => a.level - b.level).find((f) => f.level > cur.level);
+    const holes = above ? stairOpenings(floors).get(above.id) ?? [] : [];
+    if (holes.length) {
+      const rect = boxPoly({ minX: bounds.cx - bounds.w / 2, maxX: bounds.cx + bounds.w / 2, minY: bounds.cy - bounds.d / 2, maxY: bounds.cy + bounds.d / 2 });
+      const slab = own(new THREE.Mesh(holedGeometry(rect, holesIn(holes, polyBox(rect)), 0.06), new THREE.MeshStandardMaterial({ color: '#f6f3ec', ...look })));
+      slab.position.y = top;
+      c.ceiling.add(slab);
+      return;
+    }
+    const slab = box(bounds.w, 0.06, bounds.d, '#f6f3ec', look);
     slab.position.set(bounds.cx, top + 0.03, -bounds.cy);
     c.ceiling.add(slab);
   }, [ceiling, lights, cur, elements, floors, buildKey]);

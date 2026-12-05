@@ -38,8 +38,17 @@ export interface SceneJson {
   wall_segments: [Pt, Pt][];
   openings: Opening[];
   /** room_id, has_name, boundary: absent on versions made before rooms were linked to the rooms table. */
-  rooms: { name: string; area: number; label: Pt; room_id?: string | null; has_name?: boolean; boundary?: Pt[] | null }[];
+  /** room_type: e.g. 'BALCONY' (a balcony is a room with a boundary, often outside the walls). */
+  rooms: { name: string; area: number; label: Pt; room_id?: string | null; has_name?: boolean; boundary?: Pt[] | null; room_type?: string | null }[];
   warnings: string[];
+  /** Railings (balconies, stair wells): open or closed polylines. Absent on older versions. */
+  railings?: { points: Pt[]; closed: boolean }[];
+  /** Railing height in metres (backend default 1.1). */
+  railing_height?: number;
+  /** Floor slab outlines, balconies included. */
+  slabs?: Pt[][];
+  /** Stair outlines, one polygon per flight. */
+  stairs?: Pt[][];
 }
 
 export interface Floor {
@@ -351,4 +360,6 @@ export interface UploadInput {
   wall_height_m: number;
   files: UploadFloor[];
   addressed_comment_ids: string[];
+  /** Ready Member drafts of the version on screen, merged into the new version (removed once merged). */
+  room_draft_ids?: string[];
 }

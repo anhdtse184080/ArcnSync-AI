@@ -21,11 +21,19 @@ export const versionLabel = (label: string, role: string) =>
 
 /** Block không khớp products.block_code hay mã danh mục. */
 export const isUnknownItem = (e: DesignElement) => !e.category;
-/** Only the designer works with block names; everyone else reads "Unidentified item". */
+/**
+ * Only the designer works with block names; everyone else reads "Unidentified item".
+ * The homeowner reads the product, or the category ("Armchair") until one is chosen: never a block code.
+ */
 export const elementName = (e: DesignElement, role: Role) =>
-  role !== 'designer' && isUnknownItem(e) ? t('items.unidentified') : e.product?.name ?? e.name ?? e.block_name;
+  role !== 'designer' && isUnknownItem(e) ? t('items.unidentified')
+    : role === 'homeowner' ? e.product?.name ?? e.category?.name ?? t('items.unidentified')
+    : e.product?.name ?? e.name ?? e.block_name;
 export const elementCategory = (e: DesignElement, role: Role) =>
   e.category?.name ?? (role === 'designer' ? e.block_name : t('items.unidentified'));
+/** Second line of an item in a list: the homeowner reads the supplier (the name line already says the category), others the category. */
+export const elementSubline = (e: DesignElement, role: Role) =>
+  role === 'homeowner' ? e.product?.supplier_name ?? '' : elementCategory(e, role);
 
 /** Versions that can sit next to `current` in Compare: same stage, drawn on the floor in view, newest first. */
 export const compareCandidates = <T extends Pick<VersionSummary, 'id' | 'version_no' | 'created_at'> & { version_type: string; floors: readonly { id: string }[] }>(versions: readonly T[], current: { id: string; version_type: string }, floorId: string): T[] =>
@@ -284,7 +292,7 @@ export type Action =
   | 'discardRoomDraft'
   /** Homeowner suggests another product of the same category in an item comment, at Products. */
   | 'suggestProduct'
-  /** Homeowner at Products goes back to an earlier layout (POST /design-versions/:id/layout-reopening). */
+  /** Homeowner at Products or Quotation goes back to an earlier layout (POST /design-versions/:id/layout-reopening). */
   | 'reopenLayout';
 
 export interface CanCtx {
@@ -320,6 +328,16 @@ export function ignoredReasonText(reason: string, room: string | null, owner?: s
     case 'UNKNOWN_ROOM': return t('drafts.ignoredReason.unknownRoom');
     default: return reason;
   }
+}
+
+/**
+ * Items of one category the viewer may change, for "Use for all": each id once, in the order given.
+ * canEdit: the editItem right for the item's room (a Member only in their rooms).
+ */
+export function sameCategoryIds(elements: readonly Pick<DesignElement, 'id' | 'room_id' | 'category'>[], categoryId: string, canEdit: (roomId: string | null) => boolean): string[] {
+  const ids = new Set<string>();
+  for (const e of elements) if (e.category?.id === categoryId && canEdit(e.room_id)) ids.add(e.id);
+  return [...ids];
 }
 
 /**
@@ -364,8 +382,15 @@ export function can(action: Action, { role, version, project, projectRole = null
   if (!version) return no;
   const layout = version.version_type === 'LAYOUT_2D', render = version.version_type === 'RENDER_3D';
   const inRoom = roomId != null && assignedRoomIds.includes(roomId);
-  // Backend: CUSTOMER, LAYOUT_2D already approved (or one before it), project at Products (else 422 PROJECT_NOT_IN_PRODUCT_SELECTION).
-  if (action === 'reopenLayout') return customer && layout && project.status === 'PRODUCT_SELECTION' && (version.status === 'APPROVED' || version.status === 'SUPERSEDED') ? yes : no;
+  // Backend: CUSTOMER, LAYOUT_2D already approved (or one before it), project at Products or Quotation (Quotation: the
+  // quotation is cancelled; else 422 PROJECT_NOT_REOPENABLE, or QUOTATION_ALREADY_ACCEPTED). Uses one Major round of
+  // LAYOUT_2D (revisionsLeft is that stage's, the version being a layout): none left → 422 REVISION_LIMIT_REACHED.
+  if (action === 'reopenLayout') {
+    const reopenable = customer && layout && (project.status === 'PRODUCT_SELECTION' || project.status === 'QUOTING')
+      && (version.status === 'APPROVED' || version.status === 'SUPERSEDED');
+    if (!reopenable) return no;
+    return revisionsLeft === 0 ? { ok: false, reason: t('workspace.reopenNoRounds') } : yes;
+  }
   const approving = action === 'approveLayout' || action === 'approveProducts';
   // Out of change rounds the customer may go back and approve an earlier version (backend: SUPERSEDED → APPROVED).
   const earlierApprovable = approving && version.status === 'SUPERSEDED' && revisionsLeft === 0 && project.status === (layout ? 'IN_DESIGN' : 'PRODUCT_SELECTION');
@@ -449,13 +474,12 @@ export const payUrl = (projectId: string, milestoneId: string) =>
  * What the Save dialog shows for Minor / Major.
  * - first: the Lead's first save of the system-made Products version (RENDER_3D). The backend ignores revisionType and
  *   always records MINOR, even when merging drafts with moved items, and uses no change round.
- * - layoutMajor: merging moved items always makes a Major version.
- * - pick: the Lead chooses.
+ * - pick: the Lead chooses, also when merging drafts with moved items (Minor still works once the Major rounds are used up).
  * A LAYOUT_2D the homeowner reopened is also awaiting_designer, but it is no 'first': it follows the normal rules, and
  * the designer decides whether the change uses a Major round.
  */
-export const revisionMode = (version: { awaiting_designer?: boolean; version_type: string } | null, mergingLayout: boolean): 'first' | 'layoutMajor' | 'pick' =>
-  version?.awaiting_designer && version.version_type === 'RENDER_3D' ? 'first' : mergingLayout ? 'layoutMajor' : 'pick';
+export const revisionMode = (version: { awaiting_designer?: boolean; version_type: string } | null): 'first' | 'pick' =>
+  version?.awaiting_designer && version.version_type === 'RENDER_3D' ? 'first' : 'pick';
 
 /** The homeowner's line in the decision block while the designer has not submitted the version yet (Products, or a reopened layout). */
 export const awaitingNotice = (role: Role, version: { awaiting_designer?: boolean } | null) =>
@@ -503,3 +527,65 @@ export function conceptGate({ status, hasLayout, approved, submittedCount = 0 }:
   if (hasLayout === undefined || approved === undefined) return undefined;
   return submittedCount > 0 ? 'waiting' : 'create';
 }
+
+/** Member: the first assigned room, lowest floor first, rooms in drawing order. null when none of them is drawn. */
+export function firstOwnRoom(floors: readonly { id: string; level: number; scene_json: { rooms: readonly { room_id?: string | null }[] } }[], assignedRoomIds: readonly string[]): { floorId: string; roomId: string } | null {
+  if (!assignedRoomIds.length) return null;
+  for (const f of [...floors].sort((a, b) => a.level - b.level)) {
+    const r = f.scene_json.rooms.find((x) => !!x.room_id && assignedRoomIds.includes(x.room_id));
+    if (r?.room_id) return { floorId: f.id, roomId: r.room_id };
+  }
+  return null;
+}
+
+type Pickable = Pick<DesignElement, 'id' | 'category' | 'product'>;
+/** Items counted by the product-selection progress: the viewer may edit them and they have a category to choose from. */
+const selectable = <T extends Pickable>(elements: readonly T[], canEdit: (e: T) => boolean) => elements.filter((e) => !!e.category && canEdit(e));
+
+/** "Selected done/total": items the viewer may choose a product for, and how many already have one (draft applied). */
+export function selectionProgress<T extends Pickable>(elements: readonly T[], canEdit: (e: T) => boolean): { done: number; total: number } {
+  const own = selectable(elements, canEdit);
+  return { done: own.filter((e) => !!e.product).length, total: own.length };
+}
+
+/** The next item still without a product, after `currentId` in list order and wrapping to the start; null when all are chosen. */
+export function nextUnchosen<T extends Pickable>(elements: readonly T[], currentId: string | null, canEdit: (e: T) => boolean): T | null {
+  const at = currentId ? elements.findIndex((e) => e.id === currentId) : -1;
+  const ordered = [...elements.slice(at + 1), ...elements.slice(0, at + 1)];
+  return selectable(ordered, canEdit).find((e) => !e.product && e.id !== currentId) ?? null;
+}
+
+/** The unsaved changes without the ones for `id` (undo one item); the same object when it had none. */
+export function dropPatch<T>(patches: Record<string, T>, id: string): Record<string, T> {
+  if (!(id in patches)) return patches;
+  const { [id]: _gone, ...rest } = patches;
+  return rest;
+}
+
+export interface StepHintCtx {
+  role: Role;
+  /** Designer: Lead of the project (false = Member). */
+  isLead: boolean;
+  projectStatus: string | null | undefined;
+  versionType: string | null | undefined;
+  versionStatus: string | null | undefined;
+  /** System-made version the Lead has not submitted yet. */
+  awaiting: boolean;
+}
+/** What the viewer has to do at this step, as an i18n key under ws.hint; null when there is nothing useful to say. */
+export function stepHint({ role, isLead, projectStatus, versionType, versionStatus, awaiting }: StepHintCtx): string | null {
+  if (role === 'staff' || role === 'admin') return 'ws.hint.viewOnly';
+  if (role === 'homeowner') {
+    if (projectStatus === 'PRODUCT_SELECTION' && versionType === 'RENDER_3D' && awaiting) return 'ws.hint.ownerWaiting';
+    if (versionStatus !== 'SUBMITTED' || awaiting) return null;
+    if (versionType === 'LAYOUT_2D') return 'ws.hint.ownerLayout';
+    if (versionType === 'RENDER_3D') return 'ws.hint.ownerProducts';
+    return null;
+  }
+  if (projectStatus === 'IN_DESIGN') return isLead ? 'ws.hint.leadLayout' : 'ws.hint.memberLayout';
+  if (projectStatus === 'PRODUCT_SELECTION') return isLead ? 'ws.hint.leadProducts' : 'ws.hint.memberProducts';
+  return null;
+}
+
+/** Colour of the bar's "Major revisions left" chip: plain with rounds to spare, amber on the last one, rose with none. */
+export const roundsTone = (remaining: number): 'neutral' | 'amber' | 'rose' => (remaining <= 0 ? 'rose' : remaining === 1 ? 'amber' : 'neutral');

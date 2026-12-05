@@ -26,6 +26,8 @@ interface Props {
   roomMeta?: (room: RoomInfo) => ReactNode;
   /** Control beside the room row: the designer in charge. */
   roomAction?: (room: RoomInfo) => ReactNode;
+  /** Member: their own rooms (room ids), listed first with a dot. */
+  mineIds?: readonly string[];
 }
 
 /** Row of the tree: the selected room gets the olive soft fill and a 2px bar on its left edge. */
@@ -34,21 +36,27 @@ const row = (on: boolean) => `relative flex min-w-0 flex-1 items-center gap-2 ro
   : 'text-ink-2 hover:bg-muted hover:text-ink'}`;
 
 /** Floors → Rooms. Clicking a room zooms the 2D/3D view to it; clicking it again clears the selection. */
-export function FloorRoomTree({ floors, floorId, onFloor, rooms, roomKey, onRoom, floorCounts, roomCounts, showFurniture, onShowFurniture, showLights, onShowLights, onCollapse, roomMeta, roomAction }: Props) {
+export function FloorRoomTree({ floors, floorId, onFloor, rooms, roomKey, onRoom, floorCounts, roomCounts, showFurniture, onShowFurniture, showLights, onShowLights, onCollapse, roomMeta, roomAction, mineIds }: Props) {
   const sorted = [...floors].sort((a, b) => a.level - b.level);
   const multi = sorted.length > 1;
+  const isMine = (r: RoomInfo) => !!mineIds && !!r.room_id && mineIds.includes(r.room_id);
+  // stable: own rooms first, each part in drawing order
+  const shown = mineIds ? [...rooms.filter(isMine), ...rooms.filter((r) => !isMine(r))] : rooms;
 
   const roomList = (
     <ul className={`space-y-0.5 ${multi ? 'ml-3 border-l border-line pl-2' : ''}`}>
       {!rooms.length && <li className="px-2 py-1.5 text-xs text-subtext">{t('ws.noRooms')}</li>}
-      {rooms.map((r) => {
+      {shown.map((r) => {
         const on = r.key === roomKey;
         return (
           <li key={r.key} className="flex items-center gap-1">
             <button type="button" aria-pressed={on} onClick={() => onRoom(on ? null : r.key)}
               className={row(on)}>
               <span className="min-w-0 flex-1">
-                <span className="block truncate" title={r.name}>{r.name}</span>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  {isMine(r) && <span role="img" aria-label={t('ws.myRoom')} title={t('ws.myRoom')} className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />}
+                  <span className="truncate" title={r.name}>{r.name}</span>
+                </span>
                 {roomMeta?.(r)}
               </span>
               <span className={`shrink-0 text-[11px] tabular-nums ${on ? 'text-brand' : 'text-subtext'}`}>{t('ws.area', { n: r.area })}</span>

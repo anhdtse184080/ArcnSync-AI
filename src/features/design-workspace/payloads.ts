@@ -35,3 +35,14 @@ export function roomDraftBody(input: RoomDraftInput) {
     addressedCommentIds: input.addressed_comment_ids,
   };
 }
+
+/**
+ * Lead's DXF upload (multipart): the id lists, each one field holding a JSON array, as the backend parses them
+ * (parseJson). Appending one field per id would break with a single id. Empty lists are left out.
+ */
+export function uploadListFields({ addressed_comment_ids, room_draft_ids }: { addressed_comment_ids?: readonly string[]; room_draft_ids?: readonly string[] }): [string, string][] {
+  const out: [string, string][] = [];
+  if (addressed_comment_ids?.length) out.push(['addressedCommentIds', JSON.stringify(addressed_comment_ids)]);
+  if (room_draft_ids?.length) out.push(['roomDraftIds', JSON.stringify(room_draft_ids)]);
+  return out;
+}

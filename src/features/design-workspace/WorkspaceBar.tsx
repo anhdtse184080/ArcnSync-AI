@@ -6,7 +6,7 @@ import { UserMenus } from '@/components/layout';
 import { StatusChip, Stepper, Z } from '@/components/ui';
 import { t, tList } from '@/i18n';
 import type { UserRole } from '@/types/role';
-import { formatTime, versionLabel } from './logic';
+import { formatTime, roundsTone, versionLabel } from './logic';
 import type { VersionSummary, VersionType } from './types';
 import { CountBadge } from './wsUi';
 import { iconBtn, outlineBtn } from './wsClasses';
@@ -72,9 +72,16 @@ interface Props {
   reviewNote?: { text: string; soon: boolean } | null;
   /** Versions the scheduler approved when the review window ran out. */
   autoApproved?: (id: string) => boolean;
+  /** Staff and admin: "View only", next to the project name. */
+  readOnlyNote?: string;
+  /** Major revisions left in the stage on screen. */
+  rounds?: { remaining: number; limit: number; stage: VersionType } | null;
 }
 
-export function WorkspaceBar({ role, backTo, title, stage, versions, current, onVersion, canCompare, onCompare, download, step, primary, secondary, onOpenLeft, onOpenRight, openComments, reviewNote, autoApproved }: Props) {
+/** roundsTone → StatusChip tone (the chips call rose "red"). */
+const ROUND_TONE = { neutral: 'gray', amber: 'amber', rose: 'red' } as const;
+
+export function WorkspaceBar({ role, backTo, title, stage, versions, current, onVersion, canCompare, onCompare, download, step, primary, secondary, onOpenLeft, onOpenRight, openComments, reviewNote, autoApproved, readOnlyNote, rounds }: Props) {
   return (
     <header className="flex h-14 min-w-0 items-center gap-3 border-b border-line bg-surface px-3 lg:px-4">
       <Link to={backTo} aria-label={t('common.back')} title={t('common.back')} className={iconBtn}><ChevronLeft className="h-5 w-5" /></Link>
@@ -82,6 +89,7 @@ export function WorkspaceBar({ role, backTo, title, stage, versions, current, on
 
       <h1 className="min-w-0 max-w-[260px] truncate text-[15px] font-bold tracking-tight text-ink 2xl:max-w-[360px]" title={title}>{title}</h1>
       {stage && <span className="hidden sm:inline-flex"><StatusChip kind="stage" value={stage} /></span>}
+      {readOnlyNote && <span className="hidden shrink-0 sm:inline-flex"><StatusChip tone="gray" label={readOnlyNote} size="sm" /></span>}
 
       {current && (
         <Dropdown label={t('ws.versionMenu')} className={`${outlineBtn} h-8 px-2.5 text-[13px] font-medium`}
@@ -130,6 +138,17 @@ export function WorkspaceBar({ role, backTo, title, stage, versions, current, on
           )}
         </Dropdown>
       )}
+      {rounds && (() => {
+        const tone = ROUND_TONE[roundsTone(rounds.remaining)];
+        const hint = t('ws.roundsChipHint', { stage: t(`ws.roundsStage.${rounds.stage}`) });
+        return (
+          // below 768px only the numbers; the tooltip and the screen-reader label keep the whole sentence
+          <span className="inline-flex shrink-0" title={hint} aria-label={`${t('ws.roundsChip', rounds)}. ${hint}`} role="note">
+            <span aria-hidden className="hidden md:inline-flex"><StatusChip tone={tone} label={t('ws.roundsChip', rounds)} size="sm" /></span>
+            <span aria-hidden className="inline-flex md:hidden"><StatusChip tone={tone} label={`${rounds.remaining}/${rounds.limit}`} size="sm" /></span>
+          </span>
+        );
+      })()}
       {reviewNote && (
         <span className={`hidden shrink-0 whitespace-nowrap text-xs lg:inline ${reviewNote.soon ? 'font-medium text-accent-text' : 'text-ink-2'}`}>{reviewNote.text}</span>
       )}

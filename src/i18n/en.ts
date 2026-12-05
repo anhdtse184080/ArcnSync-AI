@@ -207,7 +207,6 @@ export const en = {
     discardBodyMember: "This draft belongs to {name}. They will lose their changes for {room}.",
     keep: 'Keep',
     discarded: 'Draft for {room} discarded.',
-    discardMovedHint: 'Discard the drafts with moved items, or ask the customer to approve.',
     discardErr: {
       ROOM_NOT_ASSIGNED: 'You can only discard drafts of your own rooms. The room may have been given to someone else.',
       ROOM_DRAFT_NOT_FOUND: 'This draft no longer exists. It may have been merged or discarded already.',
@@ -248,8 +247,11 @@ export const en = {
     discardOwnBody: 'This also removes the changes from rooms you took over. It cannot be undone.',
     mergeTotal: 'Total price change',
     uploadDxf: 'Upload DXF for my rooms',
-    uploadHint: 'Download the latest DXF, edit only your rooms, then upload it here.',
-    downloadDxf: 'Download DXF',
+    uploadHint: 'Download the DXF of your rooms, edit it in AutoCAD, then upload it here.',
+    // vi: Tải DXF phòng của tôi
+    downloadDxf: "Download my rooms' DXF",
+    // vi: File chỉ có đồ trong phòng được giao; sửa xong upload lại file này.
+    roomFileHint: 'The file only has the items in your assigned rooms. Edit it, then upload this same file.',
     floor: 'Floor',
     dxfFile: 'DXF file',
     upload: 'Upload',
@@ -281,8 +283,6 @@ export const en = {
     ignoredTitle: 'Ignored changes · {room}',
     ignoredIntro: '{name} tried to change these items outside their rooms. They were not added to the draft.',
     memberFile: 'Download the uploaded file',
-    majorUse: 'This uses 1 major revision ({used}/{max})',
-    layoutRevision: 'This creates layout revision {used}/{max}',
     noneLayout: 'Download the DXF, edit your rooms in AutoCAD, then upload it to start a draft.',
     noneReady: 'No drafts are ready to merge',
     layoutSkipped: { one: '{n} layout change could not be merged: {items}', other: '{n} layout changes could not be merged: {items}' },
@@ -1097,11 +1097,17 @@ export const en = {
     awaitingDesigner: 'The designer is preparing this version. You can leave comments meanwhile.',
     reopenLayout: 'Go back to this layout',
     reopenTitle: 'Go back to this layout?',
-    reopenBody: 'The products step will restart from this layout. Products you chose will need to be chosen again. The designer decides if the change uses a major round.',
+    reopenBody: 'The products step will restart from this layout. Products you chose will need to be chosen again.',
+    // vi: Mở lại sẽ dùng 1 lượt sửa lớn (còn X / Y)
+    reopenUsesRound: 'Going back uses 1 major layout revision ({remaining} of {limit} left).',
+    // vi: Đã hết lượt sửa lớn của mặt bằng, không mở lại được
+    reopenNoRounds: "No major layout revisions are left, so the layout can't be reopened.",
+    // vi: Báo giá hiện tại sẽ bị hủy, dự án quay về bước mặt bằng. Sau khi duyệt lại sẽ chọn sản phẩm và có báo giá mới.
+    reopenQuotingWarn: "The current quotation will be cancelled and the project goes back to the layout step. Once you approve the layout again, you'll choose products and get a new quotation.",
     reopenReason: 'Why do you want to change the layout?',
     reopenConfirm: 'Go back to layout',
     reopenDone: 'The layout is open again. The designer will send you a new layout.',
-    reopenErr: 'You can only go back to the layout before the quotation step.',
+    reopenErr: 'This project can no longer go back to the layout step.',
     firstSubmission: "First submission of products. Doesn't use a change round.",
     versions: 'Versions',
     uploadDxf: 'Upload DXF',
@@ -1200,12 +1206,50 @@ export const en = {
     roomSubtotal: 'Room subtotal',
     floorSubtotal: 'Floor subtotal',
     firstNotChosen: { one: 'Go to the item without a product', other: 'Go to the first of {n} items without a product' },
+    // vi: Đã chọn {done}/{total} món
+    progressChosen: 'Selected {done}/{total} items',
+    // vi: Món chưa chọn tiếp theo
+    nextUnchosen: 'Next unchosen item',
+    // vi: Đã chọn đủ
+    allChosen: 'All chosen',
+    // vi: Phòng của tôi
+    myRoom: 'My room',
+    // vi: Ẩn gợi ý
+    hideHint: 'Hide this tip',
+    // vi: Còn {remaining}/{limit} lượt sửa lớn
+    roundsChip: '{remaining}/{limit} major revisions left',
+    // vi: Số lượt sửa lớn còn lại ở bước {stage}. Sửa nhỏ không tính.
+    roundsChipHint: "Major revisions left in the {stage} stage. Minor fixes don't count.",
+    // vi: mặt bằng / sản phẩm
+    roundsStage: { LAYOUT_2D: 'layout', RENDER_3D: 'products' },
+    hint: {
+      // vi: Xem mặt bằng. Bình luận chỗ muốn sửa, hoặc duyệt.
+      ownerLayout: 'Review the layout. Comment on anything you want changed, or approve it.',
+      // vi: Nhà thiết kế đang chọn sản phẩm. Bạn sẽ được báo khi xong.
+      ownerWaiting: "Your designers are choosing products. You'll be notified when it's ready.",
+      // vi: Xem sản phẩm trên 3D, bình luận hoặc duyệt để nhận báo giá.
+      ownerProducts: 'Check the products in 3D, then comment or approve to get your quotation.',
+      // vi: Upload mặt bằng DXF. Giao phòng cho nhóm từ danh sách phòng.
+      leadLayout: 'Upload the DXF layout. Assign rooms to your team from the room list.',
+      // vi: Chọn sản phẩm, xem nháp phòng của nhóm, rồi lưu và gửi.
+      leadProducts: "Choose products, review your team's room drafts, then save and submit.",
+      // vi: Tải DXF phòng của bạn, sửa trong AutoCAD rồi upload lại.
+      memberLayout: "Download your rooms' DXF, edit it in AutoCAD and upload it.",
+      // vi: Chọn sản phẩm cho phòng của bạn, rồi lưu nháp.
+      memberProducts: 'Choose products for your rooms, then save your draft.',
+      // vi: Chỉ xem.
+      viewOnly: 'View only. You can read the design and comments here.',
+    },
     footprintNote: 'size in the drawing',
     noProductYet: 'No product chosen for {name} yet. Pick one below.',
     alternatives: 'Alternatives in this category',
     browseCatalog: 'See more in catalog',
     noAlternatives: 'No other products in this category.',
     swap: 'Swap',
+    // vi: Chọn cho cả {count} món
+    pickForAll: 'Use for all {count} {category}',
+    // vi: Đã chọn {product} cho {count} món
+    pickedForAll: 'Chose {product} for {count} items',
     pressCToComment: 'Press C, then click the item to comment.',
     pinCluster: { one: '{n} comment here', other: '{n} comments here' },
     zoomIn: 'Zoom in',
@@ -1253,6 +1297,12 @@ export const en = {
   },
   upload: {
     title: 'Upload DXF',
+    // vi: Gộp {n} nháp của Member vào bản này
+    mergeDrafts: { one: "Merge {n} Member draft into this version", other: "Merge {n} Members' drafts into this version" },
+    // vi: Thay đổi vị trí và comment đã đánh dấu trong nháp đi vào bản mới; nháp được xóa.
+    mergeDraftsHint: 'Their layout changes and addressed comments go into the new version, and the drafts are removed.',
+    // vi: Đã gộp {n} nháp
+    mergedDrafts: { one: 'Merged {n} draft', other: 'Merged {n} drafts' },
     notLatest: 'You are viewing an older version. The new version follows the latest one.',
     titlePlaceholder: 'e.g. Move the sofa as requested',
     firstTitle: 'First layout',
@@ -1359,6 +1409,10 @@ export const en = {
     fit: { TOO_LONG: 'Longer than the space', TOO_DEEP: 'Deeper than the space', TOO_TALL: 'Taller than the space' },
     notChosen: { one: '{n} item has no product', other: '{n} items have no product' },
     nextNotChosen: 'Next unchosen item',
+    // vi: Hoàn tác món này
+    revertItem: 'Undo changes to this item',
+    // vi: Có thay đổi chưa lưu
+    unsaved: 'Unsaved change',
     keepCurrent: { one: 'Keep current model for {n} item', other: 'Keep current model for {n} items' },
     unknownTitle: 'Unidentified items ({n})',
     unidentified: 'Unidentified item',
@@ -1554,6 +1608,8 @@ export const en = {
     history: 'Revisions',
     oldRevision: 'You are viewing an older revision (read-only). The latest is revision {n}.',
     openWorkspace: 'Open workspace',
+    // vi: Muốn sửa lại mặt bằng?
+    editLayout: 'Want to change the layout?',
     openHandover: 'Follow the handover',
     acceptedBanner: 'Accepted. The design team is preparing the handover package.',
     changesRequestedHomeowner: 'You asked for changes. Lead will change the products; once you approve them again, you get a new quotation.',
@@ -2300,6 +2356,9 @@ export const en = {
     STAGE_ALREADY_APPROVED: 'This stage is already approved.',
     PROJECT_NOT_IN_DESIGN: 'The project is not in the design stage.',
     PROJECT_NOT_IN_PRODUCT_SELECTION: 'The project is not in product selection.',
+    PROJECT_NOT_REOPENABLE: 'This project can no longer go back to the layout step.',
+    // vi: Báo giá đã được chấp nhận, không quay lại bước mặt bằng được
+    QUOTATION_ALREADY_ACCEPTED: "The quotation has already been accepted, so the project can't go back to the layout step.",
     NO_CHANGES: 'Nothing changed compared with the current version.',
     PRODUCT_CATEGORY_MISMATCH: 'That product belongs to a different category.',
     PRODUCT_NOT_AVAILABLE: 'That product is no longer available.',

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Download, Sparkles } from 'lucide-react';
 import { AppShell, Banner, Button, Card, DetailList, EmptyState, ErrorState, PageHeader, Skeleton, StatusChip } from '@/components/ui';
 import { errorText, formatDate, formatMoney, t } from '@/i18n';
@@ -7,6 +7,7 @@ import { getCurrentUser } from '@/services/authService';
 import { projectApi } from '@/features/projects/projectApi';
 import type { Project } from '@/features/projects/projectApi';
 import { designApi } from '@/features/design-workspace/designApi';
+import { latestVersion } from '@/features/design-workspace/logic';
 import { budgetStatusOf, COST_GROUPS, estimateWith, quotationApi, signedMoney, todayVn } from './quotationApi';
 import type { CostCategory, ProductOption, Quotation, QuotationFileFormat, QuotationItem, QuotationSummary } from './quotationApi';
 import { ConfirmDialog, OptionsDialog, RequestChangesDialog, ValidUntilDialog } from './QuotationDialogs';
@@ -74,6 +75,18 @@ export function QuotationPage() {
   useEffect(() => { Promise.resolve().then(() => load()); }, [load]);
 
   const homeowner = role === 'homeowner';
+  const navigate = useNavigate();
+  /** The approved layout, for "Want to change the layout?": the homeowner may go back to it until the quotation is accepted. */
+  const [approvedLayoutId, setApprovedLayoutId] = useState<string | null>(null);
+  const quoting = homeowner && project?.status === 'QUOTING';
+  useEffect(() => {
+    if (!quoting) return;
+    let alive = true;
+    designApi.listVersions(projectId, 'LAYOUT_2D')
+      .then((r) => { if (alive) setApprovedLayoutId(latestVersion(r.items.filter((v) => v.status === 'APPROVED'))?.id ?? null); })
+      .catch(() => { /* the link just does not show */ });
+    return () => { alive = false; };
+  }, [quoting, projectId]);
   const manager = !!project && (role === 'admin' || (role === 'staff' && project.staff.id === user?.id));
   const latest = revisions?.[0] ?? null;
   const isLatest = !!quotation && quotation.id === latest?.id;
@@ -150,6 +163,10 @@ export function QuotationPage() {
       <Button onClick={() => download('pdf')}><Download aria-hidden className="h-4 w-4" />{t('quotation.downloadPdf')}</Button>
       {draft && <Button onClick={() => setDialog({ kind: 'validUntil' })}>{t('quotation.editValidUntil')}</Button>}
       {homeowner && open && !expired && <Button onClick={() => setDialog({ kind: 'requestChanges' })}>{t('quotation.requestChanges')}</Button>}
+      {/* back to the approved layout in the workspace; going back cancels this quotation (backend layout-reopening) */}
+      {quoting && isLatest && q.status !== 'ACCEPTED' && approvedLayoutId && (
+        <Button variant="ghost" onClick={() => navigate(`/projects/${projectId}/workspace?v=${encodeURIComponent(approvedLayoutId)}`)}>{t('quotation.editLayout')}</Button>
+      )}
     </>
   );
 

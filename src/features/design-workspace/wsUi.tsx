@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
+import { Info, X } from 'lucide-react';
+import { t } from '@/i18n';
 import { base } from './wsClasses';
 
 export const Divider = () => <span aria-hidden className="h-5 w-px shrink-0 bg-line" />;
@@ -54,6 +57,28 @@ export function Segment<T extends string>({ label, value, onChange, items, accen
           </button>
         );
       })}
+    </div>
+  );
+}
+
+const readHidden = (key: string) => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
+/**
+ * One line telling the viewer what this step asks of them, with an X that hides it for good (per role and stage).
+ * Give it key={storageKey} so another stage starts shown again.
+ */
+export function StepHint({ text, storageKey }: { text: string; storageKey: string }) {
+  const [hidden, setHidden] = useState(() => readHidden(storageKey));
+  if (hidden) return null;
+  const hide = () => {
+    setHidden(true);
+    try { localStorage.setItem(storageKey, '1'); } catch { /* private mode: hidden until reload */ }
+  };
+  return (
+    <div className="flex shrink-0 items-start gap-1.5 border-b border-line bg-canvas px-4 py-2 text-xs leading-5 text-subtext">
+      <Info aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <p className="min-w-0 flex-1">{text}</p>
+      <button type="button" onClick={hide} aria-label={t('ws.hideHint')} title={t('ws.hideHint')}
+        className="-mr-1 shrink-0 rounded p-0.5 hover:bg-muted hover:text-ink-2 focus-visible:outline-2 focus-visible:outline-brand"><X aria-hidden className="h-3.5 w-3.5" /></button>
     </div>
   );
 }

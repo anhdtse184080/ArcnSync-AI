@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Box, ImageOff } from 'lucide-react';
+import { Box, ImageOff, Undo2 } from 'lucide-react';
 import { Button, EmptyState, ErrorState, Input, Skeleton, StatusChip } from '@/components/ui';
 import { ModelViewerDialog } from '@/components/viewer';
 import { errorText, t } from '@/i18n';
@@ -48,6 +48,10 @@ interface Props {
   change?: ReactNode;
   /** Homeowner at Products: suggest an alternative in an item comment (can('suggestProduct')). Nothing changes yet. */
   onSuggest?: (p: ProductOption) => void;
+  /** Goes to the next item still without a product (the page decides which). Left out when the page shows its own button. */
+  onNextUnchosen?: () => void;
+  /** The item has an unsaved change: put it back as saved. */
+  onRevert?: () => void;
 }
 
 /** Product image behind auth: fetched as a blob URL. */
@@ -65,7 +69,7 @@ export function Thumb({ path, className = 'h-10 w-10' }: { path: string | null; 
 
 const ALT_SHOWN = 6;
 
-export function ItemPanel({ role, element: e, elements, editable, onSelect, onChange, onChooseAllRemaining, onBrowse, canComment, leadTools, note, noteAvatar, onTakeOver, change, onSuggest }: Props) {
+export function ItemPanel({ role, element: e, elements, editable, onSelect, onChange, onChooseAllRemaining, onBrowse, canComment, leadTools, note, noteAvatar, onTakeOver, change, onSuggest, onNextUnchosen, onRevert }: Props) {
   const designer = role === 'designer';
   const [options, setOptions] = useState<ProductOption[] | null>(null);
   const [error, setError] = useState('');
@@ -73,7 +77,6 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
   const [viewer, setViewer] = useState<ViewerState | null>(null);
   const unknown = elements.filter(isUnknownItem);
   const notChosen = elements.filter(isNotChosenItem);
-  const nextNotChosen = notChosen.find((x) => x.id !== e?.id);
   const elementId = e && !isUnknownItem(e) ? e.id : null;
 
   useEffect(() => {
@@ -86,8 +89,8 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
     return (
       <div className="flex h-full flex-col gap-3 p-4">
         <EmptyState compact title={t(designer ? 'items.empty' : 'items.emptyView')} />
-        {leadTools && !!notChosen.length && (
-          <Button size="sm" onClick={() => onSelect(notChosen[0])}>{t('ws.firstNotChosen', { n: notChosen.length })}</Button>
+        {leadTools && onNextUnchosen && !!notChosen.length && (
+          <Button size="sm" onClick={onNextUnchosen}>{t('ws.firstNotChosen', { n: notChosen.length })}</Button>
         )}
       </div>
     );
@@ -133,6 +136,12 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
         </div>
       ) : !isUnknownItem(e) && (
         <p className="rounded-lg bg-accent-soft px-3 py-2.5 text-[13px] text-accent-text">{t('ws.noProductYet', { name: elementName(e, role) })}</p>
+      )}
+
+      {onRevert && (
+        <Button size="sm" variant="ghost" className="-mt-2" onClick={onRevert}>
+          <Undo2 aria-hidden className="h-4 w-4" />{t('items.revertItem')}
+        </Button>
       )}
 
       {(chosenModel || sampleModel) && (
@@ -207,7 +216,7 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
         <div className="rounded-lg border border-accent/30 bg-accent-soft p-3">
           <p className="text-[13px] font-medium text-accent-text">{t('items.notChosen', { n: notChosen.length })}</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {nextNotChosen && <Button size="sm" onClick={() => onSelect(nextNotChosen)}>{t('items.nextNotChosen')}</Button>}
+            {onNextUnchosen && <Button size="sm" onClick={onNextUnchosen}>{t('items.nextNotChosen')}</Button>}
             <Button size="sm" onClick={() => onChooseAllRemaining(notChosen.length)}>{t('items.keepCurrent', { n: notChosen.length })}</Button>
           </div>
         </div>

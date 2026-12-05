@@ -1,8 +1,10 @@
 import { t } from '@/i18n';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Avatar, Button, StatusChip } from '@/components/ui';
-import { elementCategory, elementName, formatVnd, isUnknownItem } from './logic';
-import { itemPrice, roomSize, sumMoney } from './rooms';
+import { elementName, elementSubline, formatVnd, isUnknownItem } from './logic';
+import { groupItems, itemPrice, roomSize, sumMoney } from './rooms';
 import type { RoomInfo } from './rooms';
 import type { DesignElement, Role } from './types';
 
@@ -25,13 +27,45 @@ interface Props {
   onTakeOver?: () => void;
   /** The item's unsaved product came from an AI combo: a small "AI" tag. */
   aiTagged?: (elementId: string) => boolean;
+  /** Items with an unsaved change: a small dot before the name. */
+  changedIds?: ReadonlySet<string>;
 }
 
 const m = (v: number) => v.toFixed(1).replace(/\.0$/, '');
 
-export function RoomPanel({ room, floorName, items, selectedId, onSelect, priced, role, owner, ownerAction, onTakeOver, aiTagged }: Props) {
+const rowCls = (on: boolean) => `flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-brand ${on ? 'bg-brand-soft' : 'hover:bg-canvas'}`;
+
+export function RoomPanel({ room, floorName, items, selectedId, onSelect, priced, role, owner, ownerAction, onTakeOver, aiTagged, changedIds }: Props) {
   const size = room && roomSize(room);
   const subtotal = sumMoney(items.map(itemPrice));
+  const groups = groupItems(items);
+  /** Groups opened by hand; a group holding the selected item is open anyway. */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (key: string) => setOpened((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+
+  /** Price, or the chip saying why there is none. */
+  const tail = (e: DesignElement, price: string | null) => (isUnknownItem(e) ? <StatusChip kind="choice" value="UNIDENTIFIED" size="sm" />
+    : priced && (price || e.product ? <span className="shrink-0 text-xs tabular-nums text-ink">{price ? formatVnd(price) : '—'}</span>
+      : <StatusChip kind="choice" value="NOT_CHOSEN" size="sm" />));
+  const itemRow = (e: DesignElement, nested = false) => {
+    const on = e.id === selectedId;
+    const sub = e.product?.unavailable ? t('drafts.noLongerAvailable') : elementSubline(e, role);
+    return (
+      <li key={e.id}>
+        <button type="button" onClick={() => onSelect(e)} aria-pressed={on} className={`${rowCls(on)} ${nested ? 'pl-7' : ''}`}>
+          <span className="min-w-0 flex-1">
+            <span className={`flex min-w-0 items-center gap-1 ${on ? 'font-semibold text-brand' : 'text-ink'}`}>
+              {changedIds?.has(e.id) && <span role="img" aria-label={t('items.unsaved')} title={t('items.unsaved')} className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />}
+              <span className="truncate">{elementName(e, role)}</span>
+              {aiTagged?.(e.id) && <span title={t('aiCombo.fromAi')} className="shrink-0 rounded bg-brand-soft px-1 text-[10px] font-semibold leading-4 text-brand">{t('aiCombo.aiTag')}</span>}
+            </span>
+            {sub && <span className={`block truncate text-xs ${e.product?.unavailable ? 'font-medium text-rose-700' : 'text-subtext'}`}>{sub}</span>}
+          </span>
+          {tail(e, itemPrice(e))}
+        </button>
+      </li>
+    );
+  };
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 px-4 pb-3 pt-4">
@@ -61,24 +95,28 @@ export function RoomPanel({ room, floorName, items, selectedId, onSelect, priced
       </div>
       <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {!items.length && <li className="px-2 py-4 text-center text-sm text-subtext">{t('ws.noItems')}</li>}
-        {items.map((e) => {
-          const on = e.id === selectedId;
-          const price = itemPrice(e);
+        {groups.map((g) => {
+          if (g.items.length === 1) return itemRow(g.items[0]);
+          const first = g.items[0];
+          const open = opened.has(g.key) || g.items.some((e) => e.id === selectedId);
+          // same product in the whole group: priced items are all priced, or none is
+          const price = itemPrice(first) ? sumMoney(g.items.map(itemPrice)) : null;
+          const sub = elementSubline(first, role);
           return (
-            <li key={e.id}>
-              <button type="button" onClick={() => onSelect(e)} aria-pressed={on}
-                className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-brand ${on ? 'bg-brand-soft' : 'hover:bg-canvas'}`}>
+            <li key={g.key}>
+              <button type="button" onClick={() => toggle(g.key)} aria-expanded={open} className={rowCls(false)}>
+                {open ? <ChevronDown aria-hidden className="h-3.5 w-3.5 shrink-0 text-subtext" /> : <ChevronRight aria-hidden className="h-3.5 w-3.5 shrink-0 text-subtext" />}
                 <span className="min-w-0 flex-1">
-                  <span className={`flex min-w-0 items-center gap-1 ${on ? 'font-semibold text-brand' : 'text-ink'}`}>
-                    <span className="truncate">{elementName(e, role)}</span>
-                    {aiTagged?.(e.id) && <span title={t('aiCombo.fromAi')} className="shrink-0 rounded bg-brand-soft px-1 text-[10px] font-semibold leading-4 text-brand">{t('aiCombo.aiTag')}</span>}
+                  <span className="flex min-w-0 items-center gap-1 text-ink">
+                    {g.items.some((e) => changedIds?.has(e.id)) && <span role="img" aria-label={t('items.unsaved')} title={t('items.unsaved')} className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />}
+                    <span className="truncate">{elementName(first, role)}</span>
+                    <span className="shrink-0 tabular-nums text-subtext">×{g.items.length}</span>
                   </span>
-                  <span className={`block truncate text-xs ${e.product?.unavailable ? 'font-medium text-rose-700' : 'text-subtext'}`}>{e.product?.unavailable ? t('drafts.noLongerAvailable') : elementCategory(e, role)}</span>
+                  {sub && <span className="block truncate text-xs text-subtext">{sub}</span>}
                 </span>
-                {isUnknownItem(e) ? <StatusChip kind="choice" value="UNIDENTIFIED" size="sm" />
-                  : priced && (price || e.product ? <span className="shrink-0 text-xs tabular-nums text-ink">{price ? formatVnd(price) : '—'}</span>
-                    : <StatusChip kind="choice" value="NOT_CHOSEN" size="sm" />)}
+                {tail(first, price)}
               </button>
+              {open && <ul>{g.items.map((e) => itemRow(e, true))}</ul>}
             </li>
           );
         })}

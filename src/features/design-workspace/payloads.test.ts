@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { withRecommendations } from '../ai/recommendationLogic.ts';
-import { editsBody, roomDraftBody } from './payloads.ts';
+import { editsBody, roomDraftBody, uploadListFields } from './payloads.ts';
 import { memberDraftRows } from './roomDrafts.ts';
 import type { DesignElement, Product } from './types';
 
@@ -40,4 +40,12 @@ test('Member flow: an applied AI combo reaches the room draft body without recom
   const product: Product = { id: 'pA', name: 'A', sku: '', block_code: '', supplier_name: '', unit_price: '1', thumbnail_url: null, model_3d_url: null, width_mm: null, depth_mm: null, height_mm: null, specifications: null };
   const [row] = memberDraftRows({ elements: [el('e1')], drafts: [], local: { e1: { product, choice: 'CHOSEN' } }, ticks: {}, roomNames: { r1: 'Living' } });
   assert.deepEqual(roomDraftBody(row.input).selections, [{ elementId: 'e1', productId: 'pA' }]);
+});
+
+test('upload list fields: one JSON field per list, empty lists left out', () => {
+  assert.deepEqual(uploadListFields({ addressed_comment_ids: ['c1'], room_draft_ids: ['d1', 'd2'] }), [['addressedCommentIds', '["c1"]'], ['roomDraftIds', '["d1","d2"]']]);
+  // a single draft id is still a JSON array, never a bare string
+  assert.deepEqual(uploadListFields({ room_draft_ids: ['d1'] }), [['roomDraftIds', '["d1"]']]);
+  assert.deepEqual(uploadListFields({ addressed_comment_ids: [], room_draft_ids: [] }), []);
+  assert.deepEqual(uploadListFields({}), []);
 });
