@@ -2,27 +2,30 @@ import type { CSSProperties } from 'react';
 import { t } from '@/i18n';
 import { useReveal } from '../useReveal';
 
-/** Sample projects; copy in home.inspiration.<key>. Not links: there is no gallery page. */
-const INSPIRATION_CARDS = [
-  {
-    key: 'minimalist',
-    area: '35 m²',
-    img: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?q=80&w=800&auto=format&fit=crop',
-  },
-  {
-    key: 'japandi',
-    area: '42 m²',
-    img: 'https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?q=80&w=800&auto=format&fit=crop',
-  },
-  {
-    key: 'modern',
-    area: '18 m²',
-    img: 'https://images.unsplash.com/photo-1524758631624-e2822e304c36?q=80&w=800&auto=format&fit=crop',
-  },
-];
+/** One featured sample project card. */
+export interface InspirationProject {
+  id: string;
+  title: string;
+  /** Small line under the title, e.g. "Designed by ArcnSync Studio". */
+  subtitle: string;
+  /** Image URL or an imported asset. */
+  image: string;
+  /** Design style tag, e.g. "Japandi". */
+  styleTag: string;
+  /** Floor area in m². */
+  areaSize: number;
+  /** Two-sentence design idea, shown over the image on hover. */
+  description: string;
+}
 
-/** Section 4: three featured sample projects. */
-export function InspirationsSection() {
+interface InspirationsSectionProps {
+  projects: InspirationProject[];
+}
+
+const tag = 'rounded-full px-3 py-1 text-xs font-semibold';
+
+/** Section 4: featured sample projects. Not links: there is no gallery page. */
+export function InspirationsSection({ projects }: InspirationsSectionProps) {
   const intro = useReveal<HTMLDivElement>();
   const cards = useReveal<HTMLUListElement>();
 
@@ -36,31 +39,39 @@ export function InspirationsSection() {
         </div>
 
         <ul {...cards} className="reveal-group grid grid-cols-1 gap-7 md:grid-cols-2 lg:grid-cols-3">
-          {INSPIRATION_CARDS.map((card, i) => {
-            const title = t(`home.inspiration.${card.key}.title`);
-            return (
-              <li key={card.key} style={{ '--i': i } as CSSProperties} className="reveal-item group flex flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-card">
-                <div className="h-64 overflow-hidden">
-                  <img
-                    src={card.img}
-                    alt={title}
-                    loading="lazy"
-                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                </div>
-                <div className="flex flex-1 flex-col justify-between p-6">
-                  <div>
-                    <div className="mb-3.5 flex items-center gap-2">
-                      <span className="rounded-full bg-sand-100 px-3 py-1 text-xs font-semibold text-ink">{t(`home.inspiration.${card.key}.style`)}</span>
-                      <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{card.area}</span>
-                    </div>
-                    <h3 className="mb-1 text-lg font-bold text-ink">{title}</h3>
+          {projects.map((project, i) => (
+            <li
+              key={project.id}
+              style={{ '--i': i } as CSSProperties}
+              className="reveal-item flex flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-card"
+            >
+              {/* Image: hovering it shows the design idea on a frosted overlay */}
+              <figure className="group/media relative h-64 overflow-hidden">
+                <img
+                  src={project.image}
+                  alt={project.title}
+                  loading="lazy"
+                  className="size-full object-cover transition-transform duration-500 group-hover/media:scale-105 motion-reduce:transition-none"
+                />
+                <figcaption className="absolute inset-0 flex items-end bg-stone-900/50 p-6 opacity-0 backdrop-blur-md transition-opacity duration-300 group-hover/media:opacity-100 motion-reduce:transition-none">
+                  <p className="translate-y-2 text-sm leading-6 text-white opacity-0 transition duration-300 ease-out group-hover/media:translate-y-0 group-hover/media:opacity-100 group-hover/media:delay-75 motion-reduce:translate-y-0 motion-reduce:transition-none">
+                    {project.description}
+                  </p>
+                </figcaption>
+              </figure>
+
+              <div className="flex flex-1 flex-col justify-between p-6">
+                <div>
+                  <div className="mb-3.5 flex items-center gap-2">
+                    <span className={`${tag} bg-sand-100 text-ink`}>{project.styleTag}</span>
+                    <span className={`${tag} bg-slate-100 text-slate-600`}>{project.areaSize} m²</span>
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">{t('home.inspiration.designedBy', { name: t('home.inspiration.studio') })}</p>
+                  <h3 className="mb-1 text-lg font-bold text-ink">{project.title}</h3>
                 </div>
-              </li>
-            );
-          })}
+                <p className="mt-1 text-xs text-slate-500">{project.subtitle}</p>
+              </div>
+            </li>
+          ))}
         </ul>
       </div>
     </section>

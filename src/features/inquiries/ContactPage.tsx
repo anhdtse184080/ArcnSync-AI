@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { CheckCircle2, Mail, MapPin, MessageCircle, Phone, Send } from 'lucide-react';
+import { CheckCircle2, Mail, MapPin, Phone, Send } from 'lucide-react';
 import { Button, ErrorState, Field, Input, Select, Textarea } from '@/components/ui';
 import { errorText, formatNumber, t } from '@/i18n';
 import { StaticLayout } from '@/features/static/StaticLayout';
@@ -22,7 +22,6 @@ import type { ContactField, ContactFormValues } from './contactForm';
 const CONTACTS: { key: string; icon: LucideIcon; href?: (value: string) => string }[] = [
   { key: 'hotline', icon: Phone, href: (value) => `tel:${value.replace(/[^\d+]/g, '')}` },
   { key: 'email', icon: Mail, href: (value) => `mailto:${value}` },
-  { key: 'zalo', icon: MessageCircle },
   { key: 'address', icon: MapPin },
 ];
 

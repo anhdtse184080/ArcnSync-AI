@@ -5,6 +5,7 @@ import { HeroSection } from './components/HeroSection';
 import { HowItWorksSection } from './components/HowItWorksSection';
 import { FeaturesSection } from './components/FeaturesSection';
 import { InspirationsSection } from './components/InspirationsSection';
+import { SAMPLE_PROJECTS } from './sampleProjects';
 import { ContactSection } from './components/ContactSection';
 import { SectionDots } from './components/SectionDots';
 
@@ -48,7 +49,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigateToLogin, onNavigat
         <HeroSection user={user} />
         <HowItWorksSection />
         <FeaturesSection />
-        <InspirationsSection />
+        <InspirationsSection projects={SAMPLE_PROJECTS} />
         <ContactSection user={user} />
       </main>
       <SectionDots />

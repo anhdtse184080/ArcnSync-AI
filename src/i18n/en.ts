@@ -2245,9 +2245,21 @@ export const en = {
       intro: 'Sample interiors by our in-house design team.',
       designedBy: 'Designed by {name}',
       studio: 'ArcnSync Studio',
-      minimalist: { style: 'Minimalist', title: 'Minimalist kitchen' },
-      japandi: { style: 'Japandi', title: 'Cozy living room' },
-      modern: { style: 'Modern', title: 'Bright home office' },
+      minimalist: {
+        style: 'Minimalist',
+        title: 'Minimalist kitchen',
+        description: 'Light oak cabinetry and handle-less white upper units keep the kitchen calm and uncluttered. A stainless-steel island and terrazzo floor add durable texture under the vaulted timber ceiling.',
+      },
+      japandi: {
+        style: 'Japandi',
+        title: 'Cozy living room',
+        description: 'A soft grey sofa, a solid-wood coffee table and leather poufs gather on a textured rug for a warm, grounded feel. A brass arc lamp, layered plants and wide windows bring in daylight and greenery.',
+      },
+      modern: {
+        style: 'Modern',
+        title: 'Bright home office',
+        description: 'Pale timber partitions and open shelving zone the workspace without closing it off. Sculptural chairs in white and deep green and a black arc lamp add character against the bright windows.',
+      },
     },
     contact: {
       eyebrow: 'Contact',
@@ -2256,13 +2268,11 @@ export const en = {
       infoTitle: 'Talk to us',
       hotline: 'Hotline',
       email: 'Email',
-      zalo: 'Zalo',
       address: 'Address',
       /** Placeholder details: replace with the company's real ones before launch. */
       values: {
         hotline: '0901263281',
-        email: 'support@arcnsync.ai',
-        zalo: 'ArcnSync AI',
+        email: 'ArcnSync@gmail.com',
         address: 'Ho Chi Minh City, Vietnam',
       },
       cardTitle: 'Start with a free account',

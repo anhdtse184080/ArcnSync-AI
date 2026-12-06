@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
-import { ArrowRight, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
+import { ArrowRight, Mail, MapPin, Phone } from 'lucide-react';
 import { t, tList } from '@/i18n';
 import { useReveal } from '../useReveal';
 import type { User } from '@/types/role';
@@ -10,7 +10,6 @@ import { ctaPrimaryOnDark, startFor } from '../landing';
 const CONTACTS: { key: string; icon: LucideIcon; href?: (value: string) => string }[] = [
   { key: 'hotline', icon: Phone, href: (value) => `tel:${value.replace(/[^\d+]/g, '')}` },
   { key: 'email', icon: Mail, href: (value) => `mailto:${value}` },
-  { key: 'zalo', icon: MessageCircle },
   { key: 'address', icon: MapPin },
 ];
 
