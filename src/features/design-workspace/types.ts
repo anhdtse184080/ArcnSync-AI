@@ -181,6 +181,8 @@ export interface Comment extends CommentReply {
   addressed_in_version_id: string | null;
   /** The homeowner suggests this product for the item (Products only); null = no suggestion. */
   proposed_product: ProposedProduct | null;
+  /** REOPEN_REASON: the homeowner's reason for going back to a layout, shown as a note (never a task). null on older backends. */
+  system_kind: 'REOPEN_REASON' | null;
   replies: CommentReply[];
 }
 

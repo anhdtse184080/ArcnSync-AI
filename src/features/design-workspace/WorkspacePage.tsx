@@ -12,7 +12,7 @@ import type { RoomAssignmentItem } from '@/features/projects/projectApi';
 import { movedDraftsMessages } from '@/features/projects/movedDrafts';
 import { useProjectConcepts } from '@/features/concepts/useProjectConcepts';
 import { designApi } from './designApi';
-import { approveBlockers, awaitingNotice, commentsDocked, hideHint, hintStorageKey, isHintHidden, elementCategory, leftTabsFor, ribbonGroupsFor, dropPatch, firstOwnRoom, nextUnchosen, selectionProgress, stepHint, can, CLEAR_CANVAS, discardErrorText, draftAddressedNotes, revisionMode, commentPlaceholder, commentThreads, compareCandidates, newUploadRow, pickCompareTarget, resolveProjectRole, isOffTeam, ignoredByRoom, uploadFloors, uploadRowErrors, elementName, formatTime, latestVersion, targetInVersion, versionLabel, versionNames, isNotChosenItem, isQuietOptionsError, isUnknownItem, markDiscontinued, unavailableProducts, pinPoint, pinsToShow, isAutoApproved, paymentState, payUrl, reviewDue, sameCategoryIds, stageMilestone } from './logic';
+import { approveBlockers, awaitingNotice, isSystemNote, reopenNotes, commentsDocked, hideHint, hintStorageKey, isHintHidden, elementCategory, leftTabsFor, ribbonGroupsFor, dropPatch, firstOwnRoom, nextUnchosen, selectionProgress, stepHint, can, CLEAR_CANVAS, discardErrorText, draftAddressedNotes, revisionMode, commentPlaceholder, commentThreads, compareCandidates, newUploadRow, pickCompareTarget, resolveProjectRole, isOffTeam, ignoredByRoom, uploadFloors, uploadRowErrors, elementName, formatTime, latestVersion, targetInVersion, versionLabel, versionNames, isNotChosenItem, isQuietOptionsError, isUnknownItem, markDiscontinued, unavailableProducts, pinPoint, pinsToShow, isAutoApproved, paymentState, payUrl, reviewDue, sameCategoryIds, stageMilestone } from './logic';
 import type { Action, CanvasUi, CommentThread, LeftTab, UploadRow } from './logic';
 import { NotOnTeam } from '@/features/projects/NotOnTeam';
 import { CommentPanel, ProposalChip } from './CommentPanel';
@@ -587,7 +587,11 @@ export function WorkspacePage() {
   const names = useMemo(() => versionNames(versions), [versions]);
   const nameOf = (v: Pick<VersionSummary, 'id' | 'label'>) => names.get(v.id)?.full ?? versionLabel(v.label, viewer.role);
   const labels = useMemo(() => Object.fromEntries(versions.map((v) => [v.id, names.get(v.id)?.full ?? versionLabel(v.label, viewer.role)])), [versions, names, viewer.role]);
-  const threads = useMemo(() => (version ? commentThreads(comments, version) : []), [comments, version]);
+  const allThreads = useMemo(() => (version ? commentThreads(comments, version) : []), [comments, version]);
+  // the homeowner's reason for going back to a layout is a note at the top of the comments, never a task: it stays out of
+  // every count, filter, pin and approve check below
+  const threads = useMemo(() => allThreads.filter((x) => !isSystemNote(x.root)), [allThreads]);
+  const notes = useMemo(() => (version ? reopenNotes(allThreads, version, labels) : []), [allThreads, version, labels]);
   const openThreads = threads.filter((x) => x.root.status === 'OPEN');
   // the viewer's unsaved changes, a Member's saved drafts, or the draft the Lead is previewing
   // ...plus the layout changes of a Member's own drafts, or of the draft the Lead is previewing (uploaded DXF)
@@ -1469,7 +1473,7 @@ export function WorkspacePage() {
 
   /** Comments of the version: docked for the homeowner on wide screens, in the drawer otherwise (one instance either way). */
   const commentPanel = version ? (
-    <CommentPanel threads={threads} me={viewer.role} floors={version.floors} floorId={floorId} labels={labels} selectedId={selComment}
+    <CommentPanel threads={threads} notes={notes} me={viewer.role} floors={version.floors} floorId={floorId} labels={labels} selectedId={selComment}
         room={room ? { name: room.name, has: (x) => threadRoom(x) === room.key } : null}
         onSelect={(id) => {
           const th = threads.find((x) => x.root.id === id);

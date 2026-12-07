@@ -57,6 +57,8 @@ export interface QuotationSummary {
   validUntil: string | null;
   createdAt: string;
   acceptedAt: string | null;
+  /** LAYOUT_REOPENED: cancelled because the homeowner went back to the layout. Missing on older backends = null. */
+  cancelReason?: 'LAYOUT_REOPENED' | null;
 }
 
 export interface Quotation extends QuotationSummary {

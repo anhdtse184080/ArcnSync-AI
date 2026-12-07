@@ -3,13 +3,15 @@ import type { ReactNode } from 'react';
 import { Button, StatusChip, Tabs, Textarea, initials } from '@/components/ui';
 import { t } from '@/i18n';
 import { commentKind, elementName, formatTime, formatVnd, proposalDelta, statusMatches, versionLabel, waitingForMe } from './logic';
-import type { CommentThread, StatusFilter } from './logic';
+import type { CommentThread, ReopenNote, StatusFilter } from './logic';
 import { Thumb } from './ItemPanel';
 import { signedVnd } from './roomDrafts';
 import type { Floor, Role } from './types';
 
 interface Props {
   threads: CommentThread[];
+  /** Reopen reasons written on this version: pinned at the top under every filter, no actions, never counted. */
+  notes?: ReopenNote[];
   /** Viewer role: decides which threads are waiting for my reply. */
   me: Role;
   floors: Floor[];
@@ -139,6 +141,9 @@ export function CommentPanel(p: Props) {
       </div>
 
       <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-3">
+        {p.notes?.map((n) => (
+          <li key={n.id} role="note" className="whitespace-pre-line break-words rounded-lg bg-muted px-3 py-2 text-xs leading-5 text-ink-2">{n.text}</li>
+        ))}
         {!list.length && <li className="rounded-lg border border-dashed border-line-strong px-4 py-6 text-center text-sm text-subtext">{t(status === 'WAITING' ? 'comments.emptyWaiting' : 'comments.empty')}</li>}
         {list.map((thread) => {
           const { root, replies, element, carried, num } = thread;

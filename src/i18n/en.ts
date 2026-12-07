@@ -101,7 +101,9 @@ export const en = {
     flag: { NEEDS_ME: 'Needs my action' },
     projectRole: { LEAD: 'Lead', MEMBER: 'Member' },
     roomDraft: { DRAFT: 'Draft', READY: 'Ready' },
-    quotation: { DRAFT: 'Draft', SENT: 'Awaiting homeowner', ACCEPTED: 'Accepted', CHANGES_REQUESTED: 'Changes requested', EXPIRED: 'Expired' },
+    quotation: { DRAFT: 'Draft', SENT: 'Awaiting homeowner', ACCEPTED: 'Accepted', CHANGES_REQUESTED: 'Changes requested', EXPIRED: 'Expired',
+      // vi: Đã hủy (báo giá bị hủy vì khách mở lại mặt bằng; giao diện suy ra từ cancelReason = LAYOUT_REOPENED)
+      CANCELLED: 'Cancelled' },
     handover: { NOT_SUBMITTED: 'Being prepared', SUBMITTED: 'Awaiting homeowner', CHANGES_REQUESTED: 'Changes requested', APPROVED: 'Approved' },
     milestone: { PENDING: 'Final payment not due yet', INVOICED: 'Final payment due', PAID: 'Final payment paid', OVERDUE: 'Final payment overdue', CANCELLED: 'Final payment cancelled' },
     paymentTxn: { PENDING: 'Pending', SUCCESS: 'Paid', FAILED: 'Failed' },
@@ -1134,7 +1136,8 @@ export const en = {
     reopenQuotingWarn: "The current quotation will be cancelled and the project goes back to the layout step. Once you approve the layout again, you'll choose products and get a new quotation.",
     reopenReason: 'Why do you want to change the layout?',
     reopenConfirm: 'Go back to layout',
-    reopenDone: 'The layout is open again. The designer will send you a new layout.',
+    // vi: Mặt bằng đã được mở lại. Hãy duyệt khi bạn hài lòng, hoặc để lại bình luận để chỉnh sửa.
+    reopenDone: "The layout is open again. Approve it when you're happy, or leave a comment for changes.",
     reopenErr: 'This project can no longer go back to the layout step.',
     firstSubmission: "First submission of products. Doesn't use a change round.",
     versions: 'Versions',
@@ -1434,6 +1437,10 @@ export const en = {
     errFloorName: 'Enter a floor name',
   },
   comments: {
+    // vi: Chủ nhà đã quay lại {label}: “{reason}” (ghi chú lý do mở lại mặt bằng, không phải việc cần xử lý)
+    reopenNote: 'Homeowner went back to {label}: “{reason}”',
+    // vi: một bản mặt bằng trước (khi không tìm thấy tên bản gốc)
+    anEarlierLayout: 'an earlier layout',
     layoutClosed: 'This layout is approved; comments are closed.',
     suggesting: 'Suggesting',
     suggested: 'Suggested product',
@@ -1722,6 +1729,8 @@ export const en = {
     openHandover: 'Follow the handover',
     acceptedBanner: 'Accepted. The design team is preparing the handover package.',
     changesRequestedHomeowner: 'You asked for changes. Lead will change the products; once you approve them again, you get a new quotation.',
+    // vi: Đã hủy vì mặt bằng được mở lại. Báo giá mới sẽ có sau khi chọn lại sản phẩm.
+    cancelledByReopen: 'Cancelled because the layout was reopened. A new quotation comes after products are chosen again.',
     changesRequestedTeam: 'The homeowner asked for changes. Lead changes the products in the workspace; their next approval creates a new quotation.',
     sentBanner: 'Waiting for the homeowner to answer.',
     draftBanner: 'Draft: the homeowner sees it only after you send it.',

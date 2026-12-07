@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { errorText } from '../../i18n/index.ts';
-import { approveBlockers, can, commentsDocked, isDiscontinuedItem, isNotChosenItem, isQuietOptionsError, itemChoice, markDiscontinued, unavailableProducts, dropPatch, hintStorageKey, leftTabsFor, ribbonGroupsFor, elementName, elementSubline, firstOwnRoom, fitLightModel, nextUnchosen, sameCategoryIds, ignoredByRoom, latestVersion, lightHeightMm, newUploadRow, pickCompareTarget, revisionMode, roundsTone, selectionProgress, stepHint, uploadFloorRefs, uploadFloors, uploadRowErrors, versionLabel } from './logic.ts';
+import { errorText, t } from '../../i18n/index.ts';
+import { approveBlockers, can, commentsDocked, isDiscontinuedItem, isNotChosenItem, isQuietOptionsError, itemChoice, markDiscontinued, unavailableProducts, dropPatch, hintStorageKey, leftTabsFor, ribbonGroupsFor, elementName, elementSubline, isSystemNote, reopenNotes, statusMatches, waitingForMe, firstOwnRoom, fitLightModel, nextUnchosen, sameCategoryIds, ignoredByRoom, latestVersion, lightHeightMm, newUploadRow, pickCompareTarget, revisionMode, roundsTone, selectionProgress, stepHint, uploadFloorRefs, uploadFloors, uploadRowErrors, versionLabel } from './logic.ts';
 import type { CanCtx, UploadRow } from './logic.ts';
-import type { DesignElement } from './types.ts';
+import type { Comment, DesignElement } from './types.ts';
 
 test('homeowners read "Design N", everyone else the internal label', () => {
   assert.equal(versionLabel('v3', 'homeowner'), 'Design 3');
@@ -359,4 +359,53 @@ test('whole DXF download: Lead and Admin only; a Member uses the room file (403 
   assert.equal(can('download', ctx({ role: 'designer', projectRole: 'MEMBER', assignedRoomIds: ['r1'] })).ok, false);
   assert.equal(can('download', ctx({ role: 'homeowner' })).ok, false);
   assert.equal(errorText({ code: 'DOWNLOAD_FORBIDDEN', status: 403, details: { reason: 'USE_ROOM_FILE' } }), "Download your rooms' file instead");
+});
+
+// ---- reopen reason note (systemKind REOPEN_REASON) ----
+const noteComment = (over: Partial<Comment> = {}): Comment => ({
+  id: 'n1', design_version_id: 'v5', content: '  Bigger kitchen please  ', created_at: '2026-12-01T10:00:00Z',
+  author: { id: 'h1', name: 'Homeowner', role: 'homeowner' }, version_label: 'v5', kind: 'GENERAL', status: 'RESOLVED',
+  floor_id: null, room_id: null, pin_position: null, element: null, current_element: null, addressed_in_version_id: null,
+  proposed_product: null, system_kind: 'REOPEN_REASON', replies: [], ...over,
+});
+
+test('isSystemNote: only REOPEN_REASON; null or a missing field (older backend) is an ordinary comment', () => {
+  assert.equal(isSystemNote(noteComment()), true);
+  assert.equal(isSystemNote(noteComment({ system_kind: null })), false);
+  assert.equal(isSystemNote({}), false);
+});
+
+test('statusMatches: a reopen note never counts as open, and shows under All', () => {
+  // even an OPEN note (written before the backend made it RESOLVED) stays out of the Open filter
+  for (const status of ['OPEN', 'RESOLVED'] as const) {
+    assert.equal(statusMatches(noteComment({ status }), 'UNRESOLVED'), false);
+    assert.equal(statusMatches(noteComment({ status }), 'ALL'), true);
+  }
+  assert.equal(statusMatches(noteComment({ status: 'OPEN', system_kind: null }), 'UNRESOLVED'), true);
+});
+
+test('waitingForMe: a reopen note never waits on anyone', () => {
+  const open = noteComment({ status: 'OPEN' });
+  assert.equal(waitingForMe(open, 'designer'), false);
+  assert.equal(waitingForMe(noteComment({ status: 'ADDRESSED' }), 'homeowner'), false);
+  // the same comment without the system kind does wait on the designer
+  assert.equal(waitingForMe({ ...open, system_kind: null }, 'designer'), true);
+});
+
+test('reopenNotes: notes of this version only, labelled with the version it was copied from', () => {
+  const threads = [
+    { root: noteComment() },
+    { root: noteComment({ id: 'n0', design_version_id: 'v4' }) },
+    { root: noteComment({ id: 'c1', system_kind: null }) },
+  ];
+  const labels = { v4: 'Layout v4', v5: 'Layout v5' };
+  assert.deepEqual(reopenNotes(threads, { id: 'v5', parent_version_id: 'v4' }, labels),
+    [{ id: 'n1', text: 'Homeowner went back to Layout v4: “Bigger kitchen please”' }]);
+  assert.deepEqual(reopenNotes(threads, { id: 'v5', parent_version_id: null }, labels).map((n) => n.text),
+    ['Homeowner went back to an earlier layout: “Bigger kitchen please”']);
+  assert.deepEqual(reopenNotes(threads, { id: 'v6', parent_version_id: 'v5' }, labels), []);
+});
+
+test('reopenDone toast tells the homeowner what to do next', () => {
+  assert.equal(t('workspace.reopenDone'), "The layout is open again. Approve it when you're happy, or leave a comment for changes.");
 });

@@ -5,6 +5,7 @@ import { Button, ErrorState, Skeleton, StatusChip } from '@/components/ui';
 import { errorText, formatMoney, t } from '@/i18n';
 import { budgetStatusFromFlag, quotationApi, todayVn } from './quotationApi';
 import type { QuotationSummary } from './quotationApi';
+import { changeNoteKey, quotationChipValue } from './quotationStatus';
 
 /**
  * Latest quotation the viewer may see, on the project overview (the homeowner never gets drafts). Highlighted when it
@@ -32,7 +33,8 @@ export function QuotationSummaryCard({ projectId, homeowner, onlyAfterChangeRequ
 
   const expired = quotation?.status === 'SENT' && !!quotation.validUntil && quotation.validUntil < todayVn();
   const waiting = homeowner && quotation?.status === 'SENT' && !expired;
-  const changing = quotation?.status === 'CHANGES_REQUESTED';
+  // why the quotation stopped: cancelled by a layout reopen (every role) or a change request
+  const note = quotation ? changeNoteKey(quotation, homeowner) : null;
   return (
     <section aria-labelledby="quotation-summary"
       className={`mb-5 flex flex-col gap-4 rounded-card border p-5 shadow-card sm:flex-row sm:items-center sm:justify-between sm:p-6 ${waiting ? 'border-blue-100 bg-brand-soft' : 'border-line bg-surface'}`}>
@@ -41,7 +43,7 @@ export function QuotationSummaryCard({ projectId, homeowner, onlyAfterChangeRequ
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="quotation-summary" className="text-[15px] font-semibold text-ink">{t('quotation.title')}</h2>
-            {quotation && <StatusChip kind="quotation" value={expired ? 'EXPIRED' : quotation.status} size="sm" />}
+            {quotation && <StatusChip kind="quotation" value={quotationChipValue(quotation, expired)} size="sm" />}
           </div>
           {quotation ? (
             <>
@@ -50,7 +52,7 @@ export function QuotationSummaryCard({ projectId, homeowner, onlyAfterChangeRequ
                 {quotation.quotationNo} · {t('quotation.revision', { n: quotation.revisionNo })}
                 <StatusChip kind="budget" value={budgetStatusFromFlag(quotation.withinBudget)} size="sm" />
               </p>
-              {changing && <p className="mt-1 text-sm text-slate-600">{t(homeowner ? 'quotation.changesRequestedHomeowner' : 'quotation.changesRequestedTeam')}</p>}
+              {note && <p className="mt-1 text-sm text-slate-600">{t(note)}</p>}
             </>
           ) : <p className="mt-1 text-sm text-slate-600">{t(homeowner ? 'quotation.empty.waitingStaff' : 'quotation.empty.waitingTeam')}</p>}
         </div>

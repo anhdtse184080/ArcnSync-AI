@@ -124,6 +124,7 @@ const comment = (c: Raw): Comment => ({
   ...reply(c), version_label: c.versionLabel, kind: c.kind, status: c.status, floor_id: c.floorId, room_id: c.roomId ?? null, pin_position: c.pinPosition,
   element: ref(c.element), current_element: ref(c.currentElement), addressed_in_version_id: c.addressedInVersionId,
   proposed_product: proposed(c.proposedProduct) ?? null,
+  system_kind: c.systemKind === 'REOPEN_REASON' ? 'REOPEN_REASON' : null,
   replies: (c.replies ?? []).map(reply),
 });
 const compared = (e: Raw): ComparedElement => ({ id: e.id, floor_id: e.floorId, dxf_handle: e.dxfHandle, name: e.name });

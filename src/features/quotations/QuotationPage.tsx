@@ -10,6 +10,7 @@ import { designApi } from '@/features/design-workspace/designApi';
 import { latestVersion } from '@/features/design-workspace/logic';
 import { budgetStatusOf, COST_GROUPS, estimateWith, quotationApi, signedMoney, todayVn } from './quotationApi';
 import type { CostCategory, ProductOption, Quotation, QuotationFileFormat, QuotationItem, QuotationSummary } from './quotationApi';
+import { cancelledByReopen, quotationChipValue } from './quotationStatus';
 import { ConfirmDialog, OptionsDialog, RequestChangesDialog, ValidUntilDialog } from './QuotationDialogs';
 import { collapseKey, defaultCollapsed } from './bomView';
 import { changeRequestsLeft } from './changeRequests';
@@ -188,6 +189,8 @@ export function QuotationPage() {
   const banner = !isLatest ? <Banner>{t('quotation.oldRevision', { n: latest?.revisionNo ?? q.revisionNo })}</Banner>
     : expired || q.status === 'EXPIRED' ? <Banner tone="amber">{q.validUntil ? t('quotation.expired', { date: formatDate(q.validUntil) }) : t('quotation.expiredNoDate')}</Banner>
     : q.status === 'ACCEPTED' ? <Banner>{t('quotation.acceptedBanner')} <Link to={back.to} className="font-semibold underline">{t('quotation.openHandover')}</Link></Banner>
+    // the homeowner went back to the layout: same text for every role, no workspace link (products are chosen again first)
+    : cancelledByReopen(q) ? <Banner tone="amber">{t('quotation.cancelledByReopen')}</Banner>
     : q.status === 'CHANGES_REQUESTED' ? <Banner tone="amber">{homeowner ? t('quotation.changesRequestedHomeowner') : <>{t('quotation.changesRequestedTeam')} {workspaceLink}</>}</Banner>
     : q.status === 'SENT' && !homeowner ? <Banner tone="amber">{t('quotation.sentBanner')}</Banner>
     : q.status === 'DRAFT' ? <Banner tone="amber">{t('quotation.draftBanner')}</Banner>
@@ -199,7 +202,7 @@ export function QuotationPage() {
       <PageHeader
         back={back}
         title={<>{t('quotation.title')} {q.quotationNo} · {t('quotation.revision', { n: q.revisionNo })}</>}
-        chip={<StatusChip kind="quotation" value={expired ? 'EXPIRED' : q.status} />}
+        chip={<StatusChip kind="quotation" value={quotationChipValue(q, expired)} />}
         description={<>{project.code} · {project.title}<span className="mx-2 text-slate-300">|</span>{t('quotation.fromDesign', { label: version?.label || '—' })}</>}
         primary={primary}
         secondary={secondary}
@@ -345,7 +348,7 @@ export function QuotationPage() {
                     <button type="button" onClick={() => load(r.id)} aria-current={r.id === q.id ? 'true' : undefined}
                       className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-sand-50 ${r.id === q.id ? 'bg-sand-50 font-semibold' : ''}`}>
                       <span>{t('quotation.revision', { n: r.revisionNo })} · <span className="tabular-nums">{formatMoney(r.totalAmount)}</span></span>
-                      <StatusChip kind="quotation" value={r.status} size="sm" />
+                      <StatusChip kind="quotation" value={quotationChipValue(r)} size="sm" />
                     </button>
                   </li>
                 ))}

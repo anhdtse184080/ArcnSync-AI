@@ -285,6 +285,27 @@ export const DIFF_COLORS: Record<DiffKind, string> = { added: '#16a34a', removed
 export type CommentKind = 'element' | 'point' | 'general';
 export const commentKind = (c: Comment): CommentKind => (c.kind === 'ELEMENT' ? 'element' : c.kind === 'POINT' ? 'point' : 'general');
 
+/**
+ * The homeowner's reason for going back to a layout (systemKind REOPEN_REASON): a note, never a task. It has no
+ * Mark as addressed / Accept / Not yet, and never counts as open or waiting. A missing field (older backend) is not a note.
+ */
+export const isSystemNote = (c: Partial<Pick<Comment, 'system_kind'>>) => c.system_kind === 'REOPEN_REASON';
+
+export interface ReopenNote { id: string; text: string }
+
+/**
+ * Reopen notes written on this version, oldest first: "Homeowner went back to {label}: “{reason}”". The label is the
+ * version this one was copied from, as the version list names it ("an earlier layout" when that version is unknown).
+ */
+export function reopenNotes(
+  threads: Pick<CommentThread, 'root'>[], version: Pick<VersionSummary, 'id' | 'parent_version_id'>, labels: Record<string, string>,
+): ReopenNote[] {
+  const source = version.parent_version_id ? labels[version.parent_version_id] : undefined;
+  return threads
+    .filter((x) => isSystemNote(x.root) && x.root.design_version_id === version.id)
+    .map(({ root }) => ({ id: root.id, text: t('comments.reopenNote', { label: source ?? t('comments.anEarlierLayout'), reason: root.content.trim() }) }));
+}
+
 export interface CommentThread {
   root: Comment;
   replies: CommentReply[];
@@ -315,7 +336,8 @@ const OTHER: Partial<Record<Role, Role>> = { designer: 'homeowner', homeowner: '
  * Otherwise a thread is waiting for me when it is still OPEN and its latest message (the root or the newest reply)
  * was written by the other side. Shared by the project list ("Needs your action") and the workspace filter.
  */
-export function waitingForMe(c: Pick<Comment, 'status' | 'author' | 'created_at' | 'replies'>, me: Role): boolean {
+export function waitingForMe(c: Pick<Comment, 'status' | 'author' | 'created_at' | 'replies'> & Partial<Pick<Comment, 'system_kind'>>, me: Role): boolean {
+  if (isSystemNote(c)) return false;
   if (me === 'homeowner' && c.status === 'ADDRESSED') return true;
   const other = OTHER[me];
   if (!other || c.status !== 'OPEN') return false;
@@ -361,7 +383,7 @@ export const isOffTeam = (e: unknown, role: Role) => {
 };
 
 export type StatusFilter = 'UNRESOLVED' | 'ALL';
-export const statusMatches = (c: Comment, f: StatusFilter) => f === 'ALL' || c.status !== 'RESOLVED';
+export const statusMatches = (c: Pick<Comment, 'status'> & Partial<Pick<Comment, 'system_kind'>>, f: StatusFilter) => f === 'ALL' || (c.status !== 'RESOLVED' && !isSystemNote(c));
 
 /**
  * Ghim 2D: bỏ RESOLVED trừ khi đang chọn thẻ đó. Comment theo món luôn có pin_position (backend lấy vị trí món), nên

@@ -34,7 +34,7 @@ const STATUS: Record<string, Record<string, Tone>> = {
   flag: { NEEDS_ME: 'amber' },
   projectRole: { LEAD: 'blue', MEMBER: 'gray' },
   roomDraft: { DRAFT: 'gray', READY: 'green' },
-  quotation: { DRAFT: 'gray', SENT: 'yellow', ACCEPTED: 'green', CHANGES_REQUESTED: 'amber', EXPIRED: 'struck' },
+  quotation: { DRAFT: 'gray', SENT: 'yellow', ACCEPTED: 'green', CHANGES_REQUESTED: 'amber', EXPIRED: 'struck', CANCELLED: 'struck' },
   handover: { NOT_SUBMITTED: 'gray', SUBMITTED: 'yellow', CHANGES_REQUESTED: 'amber', APPROVED: 'green' },
   milestone: { PENDING: 'gray', INVOICED: 'yellow', PAID: 'green', OVERDUE: 'red', CANCELLED: 'struck' },
   paymentTxn: { PENDING: 'yellow', SUCCESS: 'green', FAILED: 'red' },
