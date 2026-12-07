@@ -32,12 +32,11 @@ interface Props {
   editable: boolean;
   onSelect: (e: DesignElement) => void;
   onChange: (patch: Partial<DesignElement>) => void;
-  onChooseAllRemaining: (count: number) => void;
   /** Opens the catalog drawer for the item's category. */
   onBrowse?: () => void;
   /** The viewer may comment: shows how to do it from the drawing. */
   canComment: boolean;
-  /** "Next not chosen" and "Keep current for all": they work on the whole version, so Lead only. */
+  /** "Next not chosen": it works on the whole version, so Lead only. */
   leadTools: boolean;
   /** Who is in charge of this item's room. */
   note?: string;
@@ -69,7 +68,7 @@ export function Thumb({ path, className = 'h-10 w-10' }: { path: string | null; 
 
 const ALT_SHOWN = 6;
 
-export function ItemPanel({ role, element: e, elements, editable, onSelect, onChange, onChooseAllRemaining, onBrowse, canComment, leadTools, note, noteAvatar, onTakeOver, change, onSuggest, onNextUnchosen, onRevert }: Props) {
+export function ItemPanel({ role, element: e, elements, editable, onSelect, onChange, onBrowse, canComment, leadTools, note, noteAvatar, onTakeOver, change, onSuggest, onNextUnchosen, onRevert }: Props) {
   const designer = role === 'designer';
   const [options, setOptions] = useState<ProductOption[] | null>(null);
   const [error, setError] = useState('');
@@ -215,10 +214,7 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
       {leadTools && !!notChosen.length && (
         <div className="rounded-lg border border-accent/30 bg-accent-soft p-3">
           <p className="text-[13px] font-medium text-accent-text">{t('items.notChosen', { n: notChosen.length })}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {onNextUnchosen && <Button size="sm" onClick={onNextUnchosen}>{t('items.nextNotChosen')}</Button>}
-            <Button size="sm" onClick={() => onChooseAllRemaining(notChosen.length)}>{t('items.keepCurrent', { n: notChosen.length })}</Button>
-          </div>
+          {onNextUnchosen && <Button size="sm" className="mt-2" onClick={onNextUnchosen}>{t('items.nextNotChosen')}</Button>}
         </div>
       )}
 

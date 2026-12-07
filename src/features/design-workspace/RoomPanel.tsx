@@ -29,13 +29,15 @@ interface Props {
   aiTagged?: (elementId: string) => boolean;
   /** Items with an unsaved change: a small dot before the name. */
   changedIds?: ReadonlySet<string>;
+  /** The room's facts only (homeowner at Layout): no item list, no subtotal. */
+  summaryOnly?: boolean;
 }
 
 const m = (v: number) => v.toFixed(1).replace(/\.0$/, '');
 
 const rowCls = (on: boolean) => `flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-brand ${on ? 'bg-brand-soft' : 'hover:bg-canvas'}`;
 
-export function RoomPanel({ room, floorName, items, selectedId, onSelect, priced, role, owner, ownerAction, onTakeOver, aiTagged, changedIds }: Props) {
+export function RoomPanel({ room, floorName, items, selectedId, onSelect, priced, role, owner, ownerAction, onTakeOver, aiTagged, changedIds, summaryOnly = false }: Props) {
   const size = room && roomSize(room);
   const subtotal = sumMoney(items.map(itemPrice));
   const groups = groupItems(items);
@@ -89,6 +91,8 @@ export function RoomPanel({ room, floorName, items, selectedId, onSelect, priced
         {!room && <p className="mt-2 text-xs text-subtext">{t('ws.pickRoom')}</p>}
       </div>
 
+      {!summaryOnly && <>
+
       <div className="flex shrink-0 items-center justify-between border-t border-line px-4 py-2">
         <h4 className="text-[13px] font-medium text-ink-2">{t('ws.itemsInRoom')}</h4>
         <span className="text-xs tabular-nums text-subtext">{items.length}</span>
@@ -127,6 +131,7 @@ export function RoomPanel({ room, floorName, items, selectedId, onSelect, priced
           <span className="font-semibold tabular-nums text-ink">{formatVnd(subtotal)}</span>
         </div>
       )}
+      </>}
     </div>
   );
 }

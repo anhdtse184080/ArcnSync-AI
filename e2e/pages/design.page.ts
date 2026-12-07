@@ -15,33 +15,32 @@ export class DesignPage {
     return this.page.locator('section').filter({ has: heading }).first();
   }
 
-  /** Open Comments and locate a thread by its visible text in the Details panel. */
+  /**
+   * Comments live in a drawer opened from the top bar's Comments button (open by default for the homeowner).
+   * The button toggles, so it is only clicked while the drawer is closed.
+   */
+  async openComments(): Promise<Locator> {
+    const button = this.page.getByRole('button', { name: /^comments$|^bình luận$/i }).first();
+    await expect(button).toBeVisible();
+    if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    const drawer = this.page.getByRole('region', { name: /^comments$|^bình luận$/i }).first();
+    await expect(drawer).toBeVisible();
+    return drawer;
+  }
+
+  /** Open Comments and locate a thread by its visible text in the drawer. */
   async commentList(commentText: string): Promise<Locator> {
-    const commentsTab = this.page.getByRole('tab', { name: /comments|bình luận/i }).first();
-    try {
-      await commentsTab.waitFor({ state: 'visible', timeout: 10_000 });
-    } catch {
-      const commentsButton = this.page.getByRole('button', { name: /comments|bình luận/i }).first();
-      await expect(commentsButton).toBeVisible();
-      await commentsButton.click();
-      await expect(commentsTab).toBeVisible();
-    }
-    if (!(await commentsTab.getAttribute('aria-selected').catch(() => null)) ||
-        (await commentsTab.getAttribute('aria-selected')) !== 'true') {
-      await commentsTab.click();
-    }
-    return this.page.getByText(commentText, { exact: true });
+    const drawer = await this.openComments();
+    return drawer.getByText(commentText, { exact: true });
   }
 
   async addComment(text: string): Promise<void> {
-    const panelButton = this.page.getByRole('button', { name: /^comments$|^bình luận$/i }).first();
-    if (await panelButton.isVisible().catch(() => false)) await panelButton.click();
-    const commentsTab = this.page.getByRole('tab', { name: /^comments$|^bình luận$/i }).first();
-    if (await commentsTab.isVisible().catch(() => false)) await commentsTab.click();
-    const input = this.page.getByPlaceholder(/write your comment|viết bình luận|bình luận/i).first();
+    const drawer = await this.openComments();
+    const input = drawer.getByPlaceholder(/write your comment|viết bình luận|bình luận/i).first();
     await expect(input).toBeVisible();
     await input.fill(text);
-    const send = this.page.getByRole('button', { name: /^(send|gửi)$/i }).last();
+    const send = drawer.getByRole('button', { name: /^(send|gửi)$/i }).last();
     await expect(send).toBeEnabled();
     await send.click();
     await expect(await this.commentList(text)).toBeVisible();

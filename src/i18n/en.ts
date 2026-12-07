@@ -201,6 +201,20 @@ export const en = {
     takeOverBody: "{name}'s unmerged changes in this room will move to you.",
   },
   drafts: {
+    // vi: {k} phòng có nháp · {n} thay đổi
+    summary: { one: '{k} room drafts · {n} change', other: '{k} room drafts · {n} changes' },
+    // vi: {n} phòng có nháp
+    roomDrafts: { one: '{n} room draft', other: '{n} room drafts' },
+    // vi: Lưu tất cả
+    saveAll: 'Save all',
+    // vi: Đánh dấu tất cả sẵn sàng
+    markAllReady: 'Mark all ready',
+    // vi: Đã lưu nháp của {n} phòng
+    savedAll: { one: 'Saved the draft of {n} room', other: 'Saved the drafts of {n} rooms' },
+    // vi: Đã gửi {n} phòng cho Lead
+    markedAllReady: { one: '{n} room is ready for the Lead', other: '{n} rooms are ready for the Lead' },
+    // vi: Xem từng phòng
+    showRooms: 'Show room drafts',
     discardDraft: 'Discard draft',
     discardTitle: 'Discard draft',
     discardBody: 'Discard the draft for {room}? Product changes and DXF moves in it will be lost.',
@@ -1096,7 +1110,6 @@ export const en = {
   workspace: {
     awaitingDesigner: 'The designer is preparing this version. You can leave comments meanwhile.',
     reopenLayout: 'Go back to this layout',
-    reopenTitle: 'Go back to this layout?',
     reopenBody: 'The products step will restart from this layout. Products you chose will need to be chosen again.',
     // vi: Mở lại sẽ dùng 1 lượt sửa lớn (còn X / Y)
     reopenUsesRound: 'Going back uses 1 major layout revision ({remaining} of {limit} left).',
@@ -1171,8 +1184,6 @@ export const en = {
     titleLabel: 'Title',
     savePlaceholder: 'e.g. Switch the sofa to the fabric model',
     skippedRooms: 'Skipped rooms assigned to members: {rooms}',
-    keepRemainingTitle: 'Keep the current model for the remaining items',
-    keepRemainingBody: 'Keep the current model for {n} unchosen items? Items whose block name matches a product get that product.',
     draftCount: { one: '{n} changed item is saved as one new version.', other: '{n} changed items are saved as one new version.' },
     minorHint: 'Small adjustments. Not counted as a revision.',
     majorHint: 'Big furniture layout or room function changes. Uses one change round.',
@@ -1182,6 +1193,72 @@ export const en = {
   },
   /** Design workspace layout (bar, floors → rooms, canvas toolbar, right panel tabs). */
   ws: {
+    // Version names (2D layout vs 3D products) and the version menu
+    // vi: Mặt bằng {n} · 3D {n} · 3D #{n} · Hiện tại · Đang xem · 2D · 3D · Phiên bản 2D (mặt bằng) · Phiên bản 3D (sản phẩm)
+    ver: {
+      layout: 'Layout {n}',
+      render: '3D {n}',
+      renderOrphan: '3D #{n}',
+      current: 'Current',
+      viewing: 'Viewing',
+      badge2d: '2D',
+      badge3d: '3D',
+      kind2d: '2D layout version',
+      kind3d: '3D products version',
+    },
+    // vi: Quay lại {label}?
+    reopenTitleOf: 'Go back to {label}?',
+    // vi: Hạn {date} · Chưa gửi
+    dueShort: 'Due {date}',
+    awaitingShort: 'Not submitted yet',
+    // vi: Thư viện có ở bước Chọn sản phẩm · Thư viện dành cho nhóm thiết kế · AI không dùng được cho phiên bản này
+    libraryAtProducts: 'Library is available at the Products step',
+    libraryTeamOnly: 'Library is for the design team',
+    aiOff: 'AI is not available for this version',
+    // vi: Thu gọn bảng · Mở bảng
+    collapsePanel: 'Collapse panel',
+    expandPanel: 'Show floors and rooms',
+    // vi: Chỉ có ở chế độ 3D · Chỉ có ở chế độ 2D
+    only3d: 'Available in 3D',
+    only2d: 'Available in 2D',
+    // vi: Bình luận · Chi tiết
+    tabComments: 'Comments',
+    tabDetails: 'Details',
+    // vi: Các phòng ở tầng này
+    roomsOnFloor: 'Rooms on this floor',
+    // vi: Thanh công cụ · Xem · Điều hướng · Hiển thị · Góp ý · Xuất file
+    ribbon: { label: 'Tools', view: 'View', navigate: 'Navigate', display: 'Display', review: 'Review', export: 'Export' },
+    // vi: Bảng bên trái · Thu gọn · Mở rộng
+    rail: 'Side panel',
+    railCollapse: 'Collapse side panel',
+    railExpand: 'Expand side panel',
+    // vi: Tầng & phòng · Thư viện
+    tabFloors: 'Floors & rooms',
+    tabLibrary: 'Library',
+    // vi: Chọn một món trên bản vẽ để xem sản phẩm cùng loại.
+    libraryEmpty: 'Select an item on the plan to browse products of its category.',
+    // vi: Món này chưa xác định loại nên không có sản phẩm để chọn.
+    libraryUnknown: 'This item has no category yet, so there is nothing to browse.',
+    // vi: Sản phẩm cho {name}
+    libraryFor: 'Products for {name}',
+    // vi: Thông tin chi tiết · Chọn một món hoặc phòng trên bản vẽ
+    inspector: 'Inspector',
+    inspectorEmpty: 'Select an item or room on the plan',
+    inspectorEmptyHint: 'Its details, product and alternatives show here.',
+    // vi: Đóng bình luận
+    closeComments: 'Close comments',
+    // vi: Thanh trạng thái
+    statusBar: 'Status',
+    // vi: Chuyển tầng
+    floorSwitcher: 'Floor',
+    // vi: Thu phóng
+    zoomControls: 'Zoom',
+    // vi: Đã chọn {product}
+    productPicked: 'Chose {product}',
+    // vi: {done}/{total} đã chọn
+    roomChosen: '{done}/{total} chosen',
+    // vi: Chi tiết duyệt
+    decisionDetails: 'Approval details',
     suggestThis: 'Suggest this',
     floorsRooms: 'Floors and rooms',
     rooms: 'Rooms',
@@ -1413,7 +1490,6 @@ export const en = {
     revertItem: 'Undo changes to this item',
     // vi: Có thay đổi chưa lưu
     unsaved: 'Unsaved change',
-    keepCurrent: { one: 'Keep current model for {n} item', other: 'Keep current model for {n} items' },
     unknownTitle: 'Unidentified items ({n})',
     unidentified: 'Unidentified item',
     draft: { one: 'Draft: {n} item changed', other: 'Draft: {n} items changed' },

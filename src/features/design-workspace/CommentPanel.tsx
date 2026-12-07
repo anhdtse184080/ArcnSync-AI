@@ -173,7 +173,7 @@ export function CommentPanel(p: Props) {
                     <div className="mt-2 flex flex-wrap gap-1">
                       {element ? <Tag>{elementName(element, p.me)}</Tag> : kind === 'element' ? <Tag>{t('comments.removedItem', { name: root.element?.name ?? t('comments.kind.element') })}</Tag> : kind === 'general' && <Tag>{t('comments.kind.general')}</Tag>}
                       {floor && <Tag>{floor}</Tag>}
-                      {carried && <Tag>{t('comments.fromVersion', { label: versionLabel(root.version_label, p.me) })}</Tag>}
+                      {carried && <Tag>{t('comments.fromVersion', { label: p.labels[root.design_version_id] ?? versionLabel(root.version_label, p.me) })}</Tag>}
                       {root.addressed_in_version_id && <Tag>{t('comments.addressedIn', { label: p.labels[root.addressed_in_version_id] ?? '—' })}</Tag>}
                       {!!replies.length && <Tag>{t('comments.replies', { n: replies.length })}</Tag>}
                     </div>

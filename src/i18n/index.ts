@@ -36,6 +36,10 @@ export const formatDateTime = (iso: string) =>
   new Intl.DateTimeFormat('en-US', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
 export const formatTime = (iso: string) =>
   new Intl.DateTimeFormat('en-US', { timeZone: zone, timeStyle: 'short' }).format(new Date(iso));
+/** Month and day only ("Dec 12"), for small chips; the full date goes in their tooltip. */
+export const formatMonthDay = (iso: string) =>
+  new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric' }).format(new Date(iso));
+
 export const formatDate = (iso: string) =>
   new Intl.DateTimeFormat('en-US', { timeZone: zone, dateStyle: 'medium' }).format(new Date(iso));
 

@@ -19,6 +19,92 @@ export const productSize = (p: Pick<Product, 'width_mm' | 'depth_mm' | 'height_m
 export const versionLabel = (label: string, role: string) =>
   role === 'homeowner' ? label.replace(/^v(?=\d)/i, t('cards.designPrefix')) : label;
 
+/** What a version name needs: the BE label (per stage: "v4.1"), its stage, its parent and its order. */
+export type VersionRef = Pick<VersionSummary, 'id' | 'version_type' | 'label' | 'parent_version_id' | 'version_no' | 'created_at'>;
+export interface VersionName {
+  /** 2D = LAYOUT_2D, 3D = RENDER_3D; null for any other stage (shown as its BE label). */
+  kind: '2d' | '3d' | null;
+  /** Next to the type badge, where room is short: "v4.1", "v4.1-a", "#3". */
+  short: string;
+  /** Everywhere else: "Layout v4.1", "3D v4.1-a", "3D #3". */
+  full: string;
+  /** The layout a 3D version was made from (null: a layout itself, or the parent is not in the list). */
+  layoutId: string | null;
+}
+
+const byAge = (a: VersionRef, b: VersionRef) => a.version_no - b.version_no || a.created_at.localeCompare(b.created_at);
+/** 0 → a, 25 → z, 26 → aa. */
+const letters = (i: number): string => (i < 26 ? String.fromCharCode(97 + i) : letters(Math.floor(i / 26) - 1) + letters(i % 26));
+
+/**
+ * The layout a 3D version belongs to: the first 3D of a round is made from the approved layout (its parent), later
+ * saves point at the 3D before them, so the chain up always ends at the layout. null when a link is missing.
+ */
+export function parentLayoutId(v: VersionRef, byId: ReadonlyMap<string, VersionRef>): string | null {
+  const seen = new Set<string>();
+  let at: VersionRef | undefined = v;
+  while (at && !seen.has(at.id)) {
+    seen.add(at.id);
+    const up: VersionRef | undefined = at.parent_version_id ? byId.get(at.parent_version_id) : undefined;
+    if (!up) return null;
+    if (up.version_type === 'LAYOUT_2D') return up.id;
+    at = up;
+  }
+  return null;
+}
+
+/**
+ * Names that never collide between the two stages (the BE numbers each stage on its own, so both have a "v1.1"):
+ * layouts keep their number, "Layout v4.1"; a 3D version takes its layout's number and a letter in the order it was
+ * made, "3D v4.1-a", "3D v4.1-b". A 3D whose layout is unknown is "3D #n" (n = its place among all 3D versions).
+ * The same for every role, in every place a version is named in the workspace.
+ */
+export function versionNames(all: readonly VersionRef[]): Map<string, VersionName> {
+  const byId = new Map(all.map((v) => [v.id, v]));
+  const names = new Map<string, VersionName>();
+  const renders = all.filter((v) => v.version_type === 'RENDER_3D').sort(byAge);
+  const perLayout = new Map<string, number>();
+  for (const v of all) {
+    if (v.version_type === 'LAYOUT_2D') names.set(v.id, { kind: '2d', short: v.label, full: t('ws.ver.layout', { n: v.label }), layoutId: null });
+    else if (v.version_type !== 'RENDER_3D') names.set(v.id, { kind: null, short: v.label, full: v.label, layoutId: null });
+  }
+  renders.forEach((v, i) => {
+    const layoutId = parentLayoutId(v, byId);
+    if (!layoutId) {
+      names.set(v.id, { kind: '3d', short: `#${i + 1}`, full: t('ws.ver.renderOrphan', { n: i + 1 }), layoutId: null });
+      return;
+    }
+    const k = perLayout.get(layoutId) ?? 0;
+    perLayout.set(layoutId, k + 1);
+    const short = `${byId.get(layoutId)!.label}-${letters(k)}`;
+    names.set(v.id, { kind: '3d', short, full: t('ws.ver.render', { n: short }), layoutId });
+  });
+  return names;
+}
+
+/** One version's display name ("Layout v4.1", "3D v4.1-a"), worked out against all the project's versions. */
+export const versionDisplayLabel = (v: VersionRef, all: readonly VersionRef[]) => versionNames(all).get(v.id)?.full ?? v.label;
+
+export interface VersionGroup<T> { layout: T | null; renders: T[] }
+/**
+ * The version menu: the newest version pinned on top ("Current"), then one group per layout, newest first, each
+ * with the 3D versions made from it under it, newest first. 3D versions whose layout is unknown come last, in a
+ * group without a header. The pinned version is not repeated below, unless it is a layout that has 3D versions
+ * (it then still heads them).
+ */
+export function versionMenu<T extends VersionRef>(all: readonly T[]): { current: T | null; groups: VersionGroup<T>[] } {
+  const names = versionNames(all);
+  const newest = (a: T, b: T) => b.created_at.localeCompare(a.created_at) || b.version_no - a.version_no;
+  const current = [...all].sort(newest)[0] ?? null;
+  const rendersOf = (id: string | null) => all.filter((v) => v.version_type === 'RENDER_3D' && (names.get(v.id)?.layoutId ?? null) === id && v.id !== current?.id).sort(newest);
+  const groups: VersionGroup<T>[] = all.filter((v) => v.version_type === 'LAYOUT_2D').sort(newest)
+    .map((layout) => ({ layout, renders: rendersOf(layout.id) }))
+    .filter((g) => g.layout.id !== current?.id || g.renders.length > 0);
+  const orphans = rendersOf(null);
+  if (orphans.length) groups.push({ layout: null, renders: orphans });
+  return { current, groups };
+}
+
 /** Block không khớp products.block_code hay mã danh mục. */
 export const isUnknownItem = (e: DesignElement) => !e.category;
 /**
@@ -589,3 +675,49 @@ export function stepHint({ role, isLead, projectStatus, versionType, versionStat
 
 /** Colour of the bar's "Major revisions left" chip: plain with rounds to spare, amber on the last one, rose with none. */
 export const roundsTone = (remaining: number): 'neutral' | 'amber' | 'rose' => (remaining <= 0 ? 'rose' : remaining === 1 ? 'amber' : 'neutral');
+
+/** Groups of the workspace ribbon, left to right. */
+export type RibbonGroup = 'view' | 'navigate' | 'display' | 'review' | 'export';
+export interface RibbonPlan {
+  groups: RibbonGroup[];
+  /** Display: the furniture and lights layer switches (the homeowner only gets day/night and ceiling). */
+  layers: boolean;
+  /** Review: the Compare switch and its version picker. */
+  compare: boolean;
+}
+/**
+ * Which ribbon groups a role sees. The homeowner gets viewing, navigating, day/night and ceiling, and comment pins;
+ * no layer switches, Compare or exports. Inside a group each control still follows its own can() check.
+ */
+export function ribbonGroupsFor(role: Role): RibbonPlan {
+  if (role === 'homeowner') return { groups: ['view', 'navigate', 'display', 'review'], layers: false, compare: false };
+  return { groups: ['view', 'navigate', 'display', 'review', 'export'], layers: true, compare: true };
+}
+
+/** Tabs of the workspace's left rail. */
+export type LeftTab = 'floors' | 'library' | 'ai';
+/** One tab of the left rail; enabled false = shown greyed with the reason (an i18n key) as its tooltip. */
+export interface LeftTabState { id: LeftTab; enabled: boolean; reason?: string }
+/**
+ * The left rail's tabs. The design team and staff always get the same three in the same order, the ones this step
+ * does not offer greyed out: Library at Products for designers, AI where the AI tab is offered (aiTab: Products, not the
+ * homeowner). The homeowner gets Floors & rooms only, without a tab strip.
+ */
+export function leftTabsFor(role: Role, { isRender, aiTab }: { isRender: boolean; aiTab: boolean }): LeftTabState[] {
+  if (role === 'homeowner') return [{ id: 'floors', enabled: true }];
+  const library = isRender && role === 'designer';
+  return [
+    { id: 'floors', enabled: true },
+    library ? { id: 'library', enabled: true } : { id: 'library', enabled: false, reason: isRender ? 'ws.libraryTeamOnly' : 'ws.libraryAtProducts' },
+    aiTab ? { id: 'ai', enabled: true } : { id: 'ai', enabled: false, reason: 'ws.aiOff' },
+  ];
+}
+
+/** The homeowner's right panel is the comments themselves (Comments | Details), docked; the design team opens a drawer. */
+export const commentsDocked = (role: Role) => role === 'homeowner';
+
+/** Where the dismissal of a step hint is kept: per project and per step, so the next step's hint shows again. */
+export const hintStorageKey = (projectId: string, hintKey: string) => `ws.hint.${projectId}.${hintKey}`;
+/** A step hint the viewer closed (key: hintStorageKey). Private mode: never stored, so shown again after a reload. */
+export const isHintHidden = (key: string) => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
+export const hideHint = (key: string) => { try { localStorage.setItem(key, '1'); } catch { /* private mode */ } };

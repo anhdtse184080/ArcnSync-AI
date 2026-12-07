@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approveBlockers, can, dropPatch, elementName, elementSubline, firstOwnRoom, fitLightModel, nextUnchosen, sameCategoryIds, ignoredByRoom, latestVersion, lightHeightMm, newUploadRow, pickCompareTarget, revisionMode, roundsTone, selectionProgress, stepHint, uploadFloorRefs, uploadFloors, uploadRowErrors, versionLabel } from './logic.ts';
+import { approveBlockers, can, commentsDocked, dropPatch, hintStorageKey, leftTabsFor, ribbonGroupsFor, elementName, elementSubline, firstOwnRoom, fitLightModel, nextUnchosen, sameCategoryIds, ignoredByRoom, latestVersion, lightHeightMm, newUploadRow, pickCompareTarget, revisionMode, roundsTone, selectionProgress, stepHint, uploadFloorRefs, uploadFloors, uploadRowErrors, versionLabel } from './logic.ts';
 import type { CanCtx, UploadRow } from './logic.ts';
 import type { DesignElement } from './types.ts';
 
@@ -270,4 +270,42 @@ test('rounds chip tone: neutral with two or more left, amber on the last, rose w
   assert.equal(roundsTone(2), 'neutral');
   assert.equal(roundsTone(1), 'amber');
   assert.equal(roundsTone(0), 'rose');
+});
+
+test('ribbon: the homeowner gets view, navigate, day/night and comment pins; no layers, compare or export', () => {
+  assert.deepEqual(ribbonGroupsFor('homeowner'), { groups: ['view', 'navigate', 'display', 'review'], layers: false, compare: false });
+  for (const role of ['designer', 'staff', 'admin'] as const) {
+    assert.deepEqual(ribbonGroupsFor(role), { groups: ['view', 'navigate', 'display', 'review', 'export'], layers: true, compare: true });
+  }
+});
+
+test('left rail: the homeowner gets Floors & rooms only (no tab strip)', () => {
+  assert.deepEqual(leftTabsFor('homeowner', { isRender: true, aiTab: true }), [{ id: 'floors', enabled: true }]);
+});
+
+test('left rail: designers always get the same three tabs, the ones this step lacks greyed with a reason', () => {
+  const ids = (r: ReturnType<typeof leftTabsFor>) => r.map((x) => x.id);
+  const layout = leftTabsFor('designer', { isRender: false, aiTab: false });
+  assert.deepEqual(ids(layout), ['floors', 'library', 'ai']);
+  assert.deepEqual(layout.slice(1), [
+    { id: 'library', enabled: false, reason: 'ws.libraryAtProducts' },
+    { id: 'ai', enabled: false, reason: 'ws.aiOff' },
+  ]);
+  assert.deepEqual(leftTabsFor('designer', { isRender: true, aiTab: true }), [
+    { id: 'floors', enabled: true }, { id: 'library', enabled: true }, { id: 'ai', enabled: true },
+  ]);
+  // staff read the AI tab but never pick products
+  assert.deepEqual(leftTabsFor('staff', { isRender: true, aiTab: true })[1], { id: 'library', enabled: false, reason: 'ws.libraryTeamOnly' });
+});
+
+test('comments are docked as the right panel only for the homeowner', () => {
+  assert.equal(commentsDocked('homeowner'), true);
+  assert.equal(commentsDocked('designer'), false);
+  assert.equal(commentsDocked('staff'), false);
+});
+
+test('a step hint is dismissed per project and per step', () => {
+  assert.equal(hintStorageKey('p1', 'ws.hint.ownerLayout'), 'ws.hint.p1.ws.hint.ownerLayout');
+  assert.notEqual(hintStorageKey('p1', 'ws.hint.ownerLayout'), hintStorageKey('p2', 'ws.hint.ownerLayout'));
+  assert.notEqual(hintStorageKey('p1', 'ws.hint.ownerLayout'), hintStorageKey('p1', 'ws.hint.ownerProducts'));
 });
