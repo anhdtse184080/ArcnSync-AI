@@ -9,15 +9,15 @@ Phạm vi: toàn bộ 11 file `e2e/specs/*.spec.ts`. Loại được phân theo 
 | API phân quyền | BE rejects unauthenticated and forbidden role requests | Không có UI; xác nhận HTTP 401/403 | API-only | `@api-only` | `e2e/specs/access-control.spec.ts:60` |
 | `/projects/:id/ai` | Customer asks the project AI one question and receives a non-empty answer | Gửi câu hỏi, phản hồi AI không rỗng và không hiện lỗi; lỗi dịch vụ được đánh dấu fail có chủ đích | UI | — | `e2e/specs/ai-chat.spec.ts:41` |
 | API AI | Supplier cannot create an AI conversation for the project | Không có UI; xác nhận supplier bị từ chối | API-only | `@api-only` | `e2e/specs/ai-chat.spec.ts:75` |
-| `/login` (5 roles) | login succeeds for homeowner/staff/designer/supplier/admin | Đăng nhập và đến đúng trang đích theo role | UI | — | `e2e/specs/auth.spec.ts:13` |
-| `/login` | login validates empty and malformed fields without sending a request | Lỗi email/mật khẩu trống hoặc sai định dạng; không gửi request | UI | — | `e2e/specs/auth.spec.ts:21` |
-| `/login` | wrong password shows the login error | Hiển thị lỗi khi mật khẩu sai | UI | — | `e2e/specs/auth.spec.ts:35` |
-| `/login`, đăng xuất | remember me stores tokens persistently and logout clears the session | Ghi nhớ phiên và xóa phiên sau logout | UI | — | `e2e/specs/auth.spec.ts:43` |
-| `/signup` | BE password validation is displayed when FE accepts a 6-character password | Phát hiện FE chấp nhận đầu vào mà BE từ chối | UI | `@known-bug` | `e2e/specs/auth.spec.ts:67` |
-| `/signup` | FE phone validation rejects an international number accepted by BE | Phát hiện FE từ chối số quốc tế BE chấp nhận | UI | `@known-bug` | `e2e/specs/auth.spec.ts:82` |
-| `/signup`, xác thực OTP | signup, wrong OTP and email OTP activation | Đăng ký, xử lý OTP sai và kích hoạt email | UI | — | `e2e/specs/auth.spec.ts:97` |
-| `/forgot-password`, `/reset-password` | forgot and reset password only for a fresh Gmail alias | Yêu cầu reset, nhập OTP/mật khẩu mới và đăng nhập lại | UI | — | `e2e/specs/auth.spec.ts:123` |
-| `/settings`, `/auth/refresh` | broken access token is refreshed; invalid refresh token ends its own session | UI settings vẫn tải sau refresh; phiên riêng kết thúc với refresh token lỗi | Hỗn hợp | — | `e2e/specs/auth.spec.ts:152` |
+| `/login` (5 roles) | login succeeds for homeowner/staff/designer/supplier/admin | Đăng nhập và đến đúng trang đích theo role | UI | — | `e2e/specs/auth.spec.ts:14` |
+| `/login` | login validates empty and malformed fields without sending a request | Lỗi email/mật khẩu trống hoặc sai định dạng; không gửi request | UI | — | `e2e/specs/auth.spec.ts:22` |
+| `/login` | wrong password shows the login error | Hiển thị lỗi khi mật khẩu sai | UI | — | `e2e/specs/auth.spec.ts:36` |
+| `/login`, đăng xuất | remember me stores tokens persistently and logout clears the session | Ghi nhớ phiên và xóa phiên sau logout | UI | — | `e2e/specs/auth.spec.ts:44` |
+| `/signup` | UI-AUTH-09 sign-up rejects a 6-character password without sending a request | Mật khẩu `short1` hiện thông báo mật khẩu dùng chung (`validation.password` trong en.ts) và không gửi `/auth/register` (BUG-06 đã sửa 07/12/2026) | UI | — | `e2e/specs/auth.spec.ts:88` |
+| `/signup` | UI-AUTH-10 sign-up rejects a foreign phone number and accepts a Vietnamese mobile | Số `+14155550100` hiện thông báo số điện thoại dùng chung (`validation.phone` trong en.ts) và không gửi request; đổi sang `+84901234567` thì hết lỗi số điện thoại (BUG-06 đã sửa 07/12/2026) | UI | — | `e2e/specs/auth.spec.ts:97` |
+| `/signup`, xác thực OTP | signup, wrong OTP and email OTP activation | Đăng ký, xử lý OTP sai và kích hoạt email | UI | — | `e2e/specs/auth.spec.ts:113` |
+| `/forgot-password`, `/reset-password` | forgot and reset password only for a fresh Gmail alias | Yêu cầu reset, nhập OTP/mật khẩu mới và đăng nhập lại | UI | — | `e2e/specs/auth.spec.ts:139` |
+| `/settings`, `/auth/refresh` | broken access token is refreshed; invalid refresh token ends its own session | UI settings vẫn tải sau refresh; phiên riêng kết thúc với refresh token lỗi | Hỗn hợp | — | `e2e/specs/auth.spec.ts:168` |
 | `/supplier-catalog` | Supplier opens product catalog and sees the listing | Hiện bảng sản phẩm hoặc trạng thái rỗng | UI | — | `e2e/specs/catalog-admin.spec.ts:44` |
 | `/supplier-products/new`, `/supplier-catalog` | Supplier creates an E2E product with a thumbnail | Tạo sản phẩm kèm ảnh và tìm thấy trong catalog | UI | — | `e2e/specs/catalog-admin.spec.ts:51` |
 | `/supplier-products/new` | Supplier product form blocks missing required fields without creating | Field bắt buộc không hợp lệ và không gửi POST | UI | — | `e2e/specs/catalog-admin.spec.ts:76` |

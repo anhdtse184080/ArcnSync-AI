@@ -1,8 +1,9 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { AuthPage } from '../pages/auth.page.js';
 import { env, credentials, nextAlias, timestampName, type TestRole } from '../support/env.js';
 import { apiPost } from '../support/api.js';
 import { MAIL_ACTION_TIMEOUT, waitForOtp } from '../support/mail.js';
+import { passwordMessage, phoneMessage } from '../../src/lib/validation.ts';
 
 const destinations: Record<TestRole, string> = {
   homeowner: '/', staff: '/', designer: '/', supplier: '/', admin: '/admin-dashboard',
@@ -64,34 +65,49 @@ test('remember me stores tokens persistently and logout clears the session', asy
   await auth.logout();
 });
 
-test('BE password validation is displayed when FE accepts a 6-character password @known-bug', async ({ page }) => {
+// UI-AUTH-09 / UI-AUTH-10 (BUG-06 fixed 07/12/2026): sign-up uses the shared rules of src/lib/validation.ts, the same as the BE.
+// The messages come from en.ts through validation.ts, so a wording change cannot make these tests drift.
+async function fillSignup(page: Page, phone: string, password: string, terms = true) {
   const auth = new AuthPage(page);
   await auth.openSignup();
   await page.locator('#signup-full-name').fill(timestampName());
   await page.locator('#signup-email').fill(nextAlias());
-  await page.locator('#signup-phone').fill(`090${String(Date.now() % 10_000_000).padStart(7, '0')}`);
-  await page.locator('#signup-password').fill('short1');
-  await page.locator('#signup-confirm-password').fill('short1');
-  await page.locator('#signup-terms').check();
-  const response = page.waitForResponse((item) => item.url().endsWith('/auth/register'));
+  await page.locator('#signup-phone').fill(phone);
+  await page.locator('#signup-password').fill(password);
+  await page.locator('#signup-confirm-password').fill(password);
+  if (terms) await page.locator('#signup-terms').check();
+}
+
+/** Every /auth/register request the page sends from now on. */
+function registerRequests(page: Page): string[] {
+  const sent: string[] = [];
+  page.on('request', (request) => { if (request.url().endsWith('/auth/register')) sent.push(request.url()); });
+  return sent;
+}
+
+test('UI-AUTH-09 sign-up rejects a 6-character password without sending a request', async ({ page }) => {
+  await fillSignup(page, `090${String(Date.now() % 10_000_000).padStart(7, '0')}`, 'short1');
+  const sent = registerRequests(page);
   await page.getByRole('button', { name: 'Create Account' }).click();
-  expect((await response).status()).toBe(400);
-  await expect(page.locator('form p[role="alert"]').first()).toBeVisible();
+  await expect(page.getByTestId('signup-form').getByText(passwordMessage(), { exact: true })).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(sent).toEqual([]);
 });
 
-test('FE phone validation rejects an international number accepted by BE @known-bug', async ({ page }) => {
-  const auth = new AuthPage(page);
-  await auth.openSignup();
-  await page.locator('#signup-full-name').fill(timestampName());
-  await page.locator('#signup-email').fill(nextAlias());
-  await page.locator('#signup-phone').fill('+84901234567');
-  await page.locator('#signup-password').fill('E2e@Test12345');
-  await page.locator('#signup-confirm-password').fill('E2e@Test12345');
-  await page.locator('#signup-terms').check();
-  const requestSent = page.waitForRequest((request) => request.url().endsWith('/auth/register'));
+test('UI-AUTH-10 sign-up rejects a foreign phone number and accepts a Vietnamese mobile', async ({ page }) => {
+  // terms left unticked: the second submit is still blocked, so a valid number never registers a real account
+  await fillSignup(page, '+14155550100', 'E2e@Test12345', false);
+  const sent = registerRequests(page);
+  const form = page.getByTestId('signup-form');
   await page.getByRole('button', { name: 'Create Account' }).click();
-  await expect(page.getByText('Enter a 10-digit phone number starting with 0.')).toBeVisible();
-  expect(await Promise.race([requestSent.then(() => true), page.waitForTimeout(250).then(() => false)])).toBe(false);
+  await expect(form.getByText(phoneMessage(), { exact: true })).toBeVisible();
+
+  await page.locator('#signup-phone').fill('+84901234567');
+  await page.getByRole('button', { name: 'Create Account' }).click();
+  await expect(form.getByText('Please agree to the Terms of Service and Privacy Policy.')).toBeVisible();
+  await expect(form.getByText(phoneMessage(), { exact: true })).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect(sent).toEqual([]);
 });
 
 test('signup, wrong OTP and email OTP activation', async ({ page }) => {
