@@ -690,8 +690,9 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
       })).catch(() => undefined));
       if (metalEnv === envMap) metalEnv = null;
       envMap.dispose();
+      // dispose() frees the GPU resources; no forceContextLoss(): Chrome counts every loss a page causes and, after a
+      // few (2D/3D switches, StrictMode's double mount in dev), blocks WebGL for the page until it is reloaded
       renderer.dispose();
-      renderer.forceContextLoss();
       el.removeChild(renderer.domElement);
       ctx.current = null;
     };

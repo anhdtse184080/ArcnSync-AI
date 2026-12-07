@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { errorText, t } from '../../i18n/index.ts';
-import { approveBlockers, can, commentsDocked, isDiscontinuedItem, isNotChosenItem, isQuietOptionsError, itemChoice, markDiscontinued, unavailableProducts, dropPatch, hintStorageKey, leftTabsFor, ribbonGroupsFor, elementName, elementSubline, isSystemNote, reopenNotes, statusMatches, waitingForMe, firstOwnRoom, fitLightModel, nextUnchosen, sameCategoryIds, ignoredByRoom, latestVersion, lightHeightMm, newUploadRow, pickCompareTarget, revisionMode, roundsTone, selectionProgress, stepHint, uploadFloorRefs, uploadFloors, uploadRowErrors, versionLabel } from './logic.ts';
+import { approveBlockers, can, defaultPanelTab, isDiscontinuedItem, isNotChosenItem, isQuietOptionsError, itemChoice, markDiscontinued, unavailableProducts, dropPatch, hintStorageKey, leftTabsFor, ribbonGroupsFor, elementName, elementSubline, isSystemNote, reopenNotes, statusMatches, waitingForMe, firstOwnRoom, fitLightModel, nextUnchosen, sameCategoryIds, ignoredByRoom, latestVersion, lightHeightMm, newUploadRow, pickCompareTarget, revisionMode, roundsTone, selectionProgress, stepHint, uploadFloorRefs, uploadFloors, uploadRowErrors, versionLabel } from './logic.ts';
 import type { CanCtx, UploadRow } from './logic.ts';
 import type { Comment, DesignElement } from './types.ts';
 
@@ -299,10 +299,11 @@ test('left rail: designers always get the same three tabs, the ones this step la
   assert.deepEqual(leftTabsFor('staff', { isRender: true, aiTab: true })[1], { id: 'library', enabled: false, reason: 'ws.libraryTeamOnly' });
 });
 
-test('comments are docked as the right panel only for the homeowner', () => {
-  assert.equal(commentsDocked('homeowner'), true);
-  assert.equal(commentsDocked('designer'), false);
-  assert.equal(commentsDocked('staff'), false);
+test('the right panel opens on Comments for the homeowner and on Details for the design team', () => {
+  assert.equal(defaultPanelTab('homeowner'), 'comments');
+  assert.equal(defaultPanelTab('designer'), 'details');
+  assert.equal(defaultPanelTab('staff'), 'details');
+  assert.equal(defaultPanelTab('admin'), 'details');
 });
 
 test('a step hint is dismissed per project and per step', () => {

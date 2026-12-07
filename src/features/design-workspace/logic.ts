@@ -766,8 +766,9 @@ export function leftTabsFor(role: Role, { isRender, aiTab }: { isRender: boolean
   ];
 }
 
-/** The homeowner's right panel is the comments themselves (Comments | Details), docked; the design team opens a drawer. */
-export const commentsDocked = (role: Role) => role === 'homeowner';
+export type PanelTab = 'comments' | 'details';
+/** The right panel is Comments | Details for every role: the homeowner opens on Comments, the design team on Details. */
+export const defaultPanelTab = (role: Role): PanelTab => (role === 'homeowner' ? 'comments' : 'details');
 
 /** Where the dismissal of a step hint is kept: per project and per step, so the next step's hint shows again. */
 export const hintStorageKey = (projectId: string, hintKey: string) => `ws.hint.${projectId}.${hintKey}`;

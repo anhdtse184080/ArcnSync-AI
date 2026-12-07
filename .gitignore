@@ -30,3 +30,6 @@ playwright-report/
 test-results/
 .claude
 docs
+
+# Test report output
+report5-results/

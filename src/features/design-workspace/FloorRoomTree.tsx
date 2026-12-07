@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react';
-import { ChevronDown, ChevronRight, PanelLeftClose } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { t } from '@/i18n';
 import type { RoomInfo } from './rooms';
 import type { Floor } from './types';
 import { CountBadge } from './wsUi';
-import { iconBtn } from './wsClasses';
 
 interface Props {
   floors: Floor[];
@@ -25,8 +24,6 @@ interface Props {
   roomAction?: (room: RoomInfo) => ReactNode;
   /** Member: their own rooms (room ids), listed first with a dot. */
   mineIds?: readonly string[];
-  /** Homeowner (no tab strip): the rail's collapse button, in this header. */
-  onCollapse?: () => void;
   /** Rooms (room ids) of the designer picked in the "Show designers" legend: a soft ring around their rows. */
   highlightIds?: readonly string[];
 }
@@ -37,7 +34,7 @@ const row = (on: boolean) => `relative flex min-w-0 flex-1 items-center gap-2 ro
   : 'text-ink-2 hover:bg-muted hover:text-ink'}`;
 
 /** Floors → Rooms. Clicking a room zooms the 2D/3D view to it; clicking it again clears the selection. */
-export function FloorRoomTree({ floors, floorId, onFloor, rooms, roomKey, onRoom, floorCounts, roomCounts, roomChosen, roomMeta, roomAction, mineIds, onCollapse, highlightIds }: Props) {
+export function FloorRoomTree({ floors, floorId, onFloor, rooms, roomKey, onRoom, floorCounts, roomCounts, roomChosen, roomMeta, roomAction, mineIds, highlightIds }: Props) {
   const sorted = [...floors].sort((a, b) => a.level - b.level);
   const multi = sorted.length > 1;
   const isMine = (r: RoomInfo) => !!mineIds && !!r.room_id && mineIds.includes(r.room_id);
@@ -78,13 +75,8 @@ export function FloorRoomTree({ floors, floorId, onFloor, rooms, roomKey, onRoom
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line pl-3 pr-1">
+      <div className="flex h-10 shrink-0 items-center border-b border-line px-3">
         <h2 className="truncate text-[13px] font-semibold text-ink">{multi ? t('ws.floorsRooms') : t('ws.rooms')}</h2>
-        {onCollapse && (
-          <button type="button" onClick={onCollapse} aria-label={t('ws.collapsePanel')} title={t('ws.collapsePanel')} className={iconBtn}>
-            <PanelLeftClose aria-hidden className="h-4 w-4" />
-          </button>
-        )}
       </div>
 
       <nav aria-label={t('ws.floorsRooms')} className="min-h-0 flex-1 overflow-y-auto p-2">

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, StatusChip, Tabs, Textarea, initials } from '@/components/ui';
 import { t } from '@/i18n';
@@ -106,6 +106,12 @@ export function CommentPanel(p: Props) {
   const [allFloors, setAllFloors] = useState(false);
   const [roomOnly, setRoomOnly] = useState(true);
   const [notYet, setNotYet] = useState<string | null>(null);
+  // a comment picked elsewhere (a pin on the plan) is scrolled into view when its row is in the list
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (!p.selectedId) return;
+    listRef.current?.querySelector<HTMLElement>(`[data-thread="${CSS.escape(p.selectedId)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [p.selectedId]);
   const floorName = (id: string | null) => p.floors.find((f) => f.id === id)?.name;
   const multi = p.floors.length > 1;
   const list = p.threads.filter((x) => inScope(x) && (status === 'WAITING' ? waitingForMe(x.root, p.me) : statusMatches(x.root, status))
@@ -140,7 +146,7 @@ export function CommentPanel(p: Props) {
         )}
       </div>
 
-      <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-3">
+      <ul ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-3">
         {p.notes?.map((n) => (
           <li key={n.id} role="note" className="whitespace-pre-line break-words rounded-lg bg-muted px-3 py-2 text-xs leading-5 text-ink-2">{n.text}</li>
         ))}
@@ -151,7 +157,7 @@ export function CommentPanel(p: Props) {
           const kind = commentKind(root);
           const floor = multi ? floorName(root.floor_id) : undefined;
           return (
-            <li key={root.id} className={`rounded-lg border bg-surface transition-colors ${open ? 'border-brand ring-2 ring-brand/15' : 'border-line hover:border-line-strong'}`}>
+            <li key={root.id} data-thread={root.id} className={`rounded-lg border bg-surface transition-colors ${open ? 'border-brand ring-2 ring-brand/15' : 'border-line hover:border-line-strong'}`}>
               <button type="button" aria-expanded={open} className="w-full rounded-lg px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand" onClick={() => p.onSelect(open ? null : root.id)}>
                 <div className="flex items-start gap-2.5">
                   <span aria-hidden className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-navy text-[11px] font-semibold text-surface">

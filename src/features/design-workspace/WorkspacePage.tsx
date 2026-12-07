@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Box, Building2, Download, FileDown, Image as ImageIcon, Info, Library, PanelLeftOpen, Sparkles, Upload, X } from 'lucide-react';
+import { Box, Building2, Download, FileDown, Image as ImageIcon, Info, Library, Sparkles, Upload, X } from 'lucide-react';
 import { Avatar, Banner, Button, ErrorState, Field, Input, Modal, Skeleton, StatusChip, Textarea, Z, avatarLabels, toast } from '@/components/ui';
 import { downloadFile, revokeBlobUrls } from '@/services/authService';
 import { errorText, formatDate, formatDateTime, formatMoney, formatMonthDay, isNetworkError, milestoneUnpaidText, t } from '@/i18n';
@@ -12,8 +12,8 @@ import type { RoomAssignmentItem } from '@/features/projects/projectApi';
 import { movedDraftsMessages } from '@/features/projects/movedDrafts';
 import { useProjectConcepts } from '@/features/concepts/useProjectConcepts';
 import { designApi } from './designApi';
-import { approveBlockers, awaitingNotice, isSystemNote, reopenNotes, commentsDocked, hideHint, hintStorageKey, isHintHidden, elementCategory, leftTabsFor, ribbonGroupsFor, dropPatch, firstOwnRoom, nextUnchosen, selectionProgress, stepHint, can, CLEAR_CANVAS, discardErrorText, draftAddressedNotes, revisionMode, commentPlaceholder, commentThreads, compareCandidates, newUploadRow, pickCompareTarget, resolveProjectRole, isOffTeam, ignoredByRoom, uploadFloors, uploadRowErrors, elementName, formatTime, latestVersion, targetInVersion, versionLabel, versionNames, isNotChosenItem, isQuietOptionsError, isUnknownItem, markDiscontinued, unavailableProducts, pinPoint, pinsToShow, isAutoApproved, paymentState, payUrl, reviewDue, sameCategoryIds, stageMilestone } from './logic';
-import type { Action, CanvasUi, CommentThread, LeftTab, UploadRow } from './logic';
+import { approveBlockers, awaitingNotice, isSystemNote, reopenNotes, defaultPanelTab, hideHint, hintStorageKey, isHintHidden, elementCategory, leftTabsFor, ribbonGroupsFor, dropPatch, firstOwnRoom, nextUnchosen, selectionProgress, stepHint, can, CLEAR_CANVAS, discardErrorText, draftAddressedNotes, revisionMode, commentPlaceholder, commentThreads, compareCandidates, newUploadRow, pickCompareTarget, resolveProjectRole, isOffTeam, ignoredByRoom, uploadFloors, uploadRowErrors, elementName, formatTime, latestVersion, targetInVersion, versionLabel, versionNames, isNotChosenItem, isQuietOptionsError, isUnknownItem, markDiscontinued, unavailableProducts, pinPoint, pinsToShow, isAutoApproved, paymentState, payUrl, reviewDue, sameCategoryIds, stageMilestone } from './logic';
+import type { Action, CanvasUi, CommentThread, LeftTab, PanelTab, UploadRow } from './logic';
 import { NotOnTeam } from '@/features/projects/NotOnTeam';
 import { CommentPanel, ProposalChip } from './CommentPanel';
 import { ComparePanel } from './ComparePanel';
@@ -21,7 +21,6 @@ import { FloorRoomTree } from './FloorRoomTree';
 import { Plan2D } from './Plan2D';
 import { frame, NO_INSETS, sameInsets, ZOOM_IN, ZOOM_OUT } from './view';
 import type { Insets } from './view';
-import { floatIconBtn } from './wsClasses';
 import type { ClickPoint, Layers, Pin, Plan2DHandle, ViewBox } from './Plan2D';
 import { LazyScene3D } from './LazyScene3D';
 import type { NavMode, Scene3DHandle } from './Scene3D';
@@ -34,7 +33,6 @@ import { FloorSwitcher, ZoomControls } from './CanvasControls';
 import { LeftRail, LibraryPanel } from './LeftRail';
 import { InspectorPanel, RoomList } from './InspectorPanel';
 import type { InspectorMode } from './InspectorPanel';
-import { CommentsDrawer } from './CommentsDrawer';
 import { SelectionProgress, StatusBar } from './StatusBar';
 import { WorkspaceBar } from './WorkspaceBar';
 import { CommentHint, QuickComment } from './QuickComment';
@@ -366,13 +364,9 @@ export function WorkspacePage() {
     decisionRef.current?.scrollIntoView({ block: 'nearest' });
     decisionRef.current?.focus({ preventScroll: true });
   }, [decisionTick]);
-  const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [leftTab, setLeftTab] = useState<LeftTab>('floors');
-  /** Comments drawer over the Inspector (design team; the homeowner below 1024px). */
-  const [commentsOpen, setCommentsOpen] = useState(false);
-  /** Homeowner from 1024px: the right panel is Comments | Details, Comments first. */
-  const [ownerTab, setOwnerTab] = useState<'comments' | 'details'>('comments');
-  const commentsBtn = useRef<HTMLButtonElement>(null);
+  /** The right panel is Comments | Details for every role (a drawer below 1024px); see defaultPanelTab. */
+  const [panelTab, setPanelTab] = useState<PanelTab>(() => defaultPanelTab(viewer.role));
   /** Homeowner: the approval details under Approve (blockers, review-by date). */
   const [decisionOpen, setDecisionOpen] = useState(false);
   /** Lead: the Members' drafts above the status bar. */
@@ -831,6 +825,7 @@ export function WorkspacePage() {
     if (!r) return;
     setView2d(roomView(r));
     setRightTab('room');
+    setPanelTab('details');
   };
   /** Whole house needs more than one floor; a version with one floor just ignores the switch. */
   const houseOn = allFloors && (version?.floors.length ?? 0) > 1;
@@ -867,6 +862,7 @@ export function WorkspacePage() {
     if (commenting && !e && at && tab === '3d') { patchCanvas({ quick: null, hint: anchor(at) }); return; }
     // outside comment mode a click only selects; commenting on the item goes through comment mode (C)
     patchCanvas({ quick: null, hint: null });
+    if (e) setPanelTab('details');
     if (e && isRender) { setRightTab('item'); setDrawer('right'); }
   };
   /** Only reached in comment mode: elsewhere an empty click just clears the selection. */
@@ -1257,7 +1253,7 @@ export function WorkspacePage() {
     if (l.floorId !== floorId) changeFloor(l.floorId);
     const real = !isAddedItem(l.elementId);
     patchCanvas({ selEl: real ? l.elementId : null, selComment: null, quick: null, hint: null });
-    if (real) setRightTab('item');
+    if (real) { setRightTab('item'); setPanelTab('details'); }
     setView2d({ x: l.position.x - 1.5, y: -l.position.y - 1.5, w: 3, h: 3 });
     // after the floor change above has been drawn
     requestAnimationFrame(() => sceneRef.current?.focusAt(l.position.x, l.position.y));
@@ -1399,7 +1395,7 @@ export function WorkspacePage() {
   /** The item's unsaved product still is the one an AI option gave it. */
   const isAiLinked = (id: string) => !!aiSources[id] && draft[id]?.product?.id === aiSources[id].productId;
   const aiLinked = !!selElement && isAiLinked(selElement.id);
-  const openAiCreate = (s: ComboStart) => { setAiStart(s); setLeftTab('ai'); setLeftCollapsed(false); if (narrow) setDrawer('left'); };
+  const openAiCreate = (s: ComboStart) => { setAiStart(s); setLeftTab('ai'); if (narrow) setDrawer('left'); };
   const previewAiOption = (rec: AiRecommendation, c: AiRecommendationCandidate | null) => {
     if (!c) { setAiPreview(null); return; }
     setAiPreview({ recId: rec.id, index: c.index, label: t(VARIANT_KEYS[c.label]), patches: previewPatches(c) });
@@ -1424,14 +1420,12 @@ export function WorkspacePage() {
   const railTabs = leftTabsFor(viewer.role, { isRender, aiTab });
   const activeLeft: LeftTab = railTabs.some((x) => x.id === leftTab && x.enabled) ? leftTab : 'floors';
   /*
-    Designers: a 48px tab strip plus the open tab's panel; collapsed, only the strip. The homeowner has one tab: no
-    strip and no gutter; collapsed, the column goes and the canvas shows an expand button.
+    From 1024px both side columns have one fixed width and never collapse, so the canvas never moves. Designers: a 48px
+    tab strip plus the open tab's panel. The homeowner has one tab: no strip and no gutter.
   */
-  const soloRail = railTabs.length === 1;
-  const railHidden = soloRail && leftCollapsed && !narrow;
-  const cols = soloRail
-    ? leftCollapsed ? 'lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px]' : 'lg:grid-cols-[240px_minmax(0,1fr)_320px] xl:grid-cols-[260px_minmax(0,1fr)_340px]'
-    : leftCollapsed ? 'lg:grid-cols-[48px_minmax(0,1fr)_320px] xl:grid-cols-[48px_minmax(0,1fr)_340px]' : 'lg:grid-cols-[268px_minmax(0,1fr)_320px] xl:grid-cols-[288px_minmax(0,1fr)_340px]';
+  const cols = railTabs.length === 1
+    ? 'lg:grid-cols-[240px_minmax(0,1fr)_320px] xl:grid-cols-[260px_minmax(0,1fr)_340px]'
+    : 'lg:grid-cols-[268px_minmax(0,1fr)_320px] xl:grid-cols-[288px_minmax(0,1fr)_340px]';
   // leaving the AI tab (or the version losing it) ends the 3D preview of an AI option
   if (aiPreview && activeLeft !== 'ai') setAiPreview(null);
   const due = version && !awaiting ? reviewDue(stageMilestone(milestones, version.version_type), version) : null;
@@ -1471,7 +1465,7 @@ export function WorkspacePage() {
   const changedIds = new Set(Object.keys(draft));
   const hintKey = version ? stepHint({ role: viewer.role, isLead: projectRole !== 'MEMBER', projectStatus: project.status, versionType: version.version_type, versionStatus: version.status, awaiting }) : null;
 
-  /** Comments of the version: docked for the homeowner on wide screens, in the drawer otherwise (one instance either way). */
+  /** Comments of the version: the Comments tab of the right panel, for every role (one instance, kept mounted). */
   const commentPanel = version ? (
     <CommentPanel threads={threads} notes={notes} me={viewer.role} floors={version.floors} floorId={floorId} labels={labels} selectedId={selComment}
         room={room ? { name: room.name, has: (x) => threadRoom(x) === room.key } : null}
@@ -1498,9 +1492,8 @@ export function WorkspacePage() {
         apply={viewer.role === 'designer' ? { can: canApply, onApply: applyProposal } : undefined} />
   ) : null;
   const ribbonPlan = ribbonGroupsFor(viewer.role);
-  /** Homeowner from 1024px: comments are the right panel itself, not a drawer. */
-  const docked = commentsDocked(viewer.role) && !narrow;
-  const showComments = () => { if (docked) setOwnerTab('comments'); else setCommentsOpen(true); };
+  /** A comment picked on the plan: the right panel shows Comments (opened as a drawer below 1024px). */
+  const showComments = () => { setPanelTab('comments'); if (narrow) setDrawer('right'); };
   /** Homeowner at Layout: the room's facts, or the rooms to pick from, instead of the floor's item list. */
   const roomSummary = viewer.role === 'homeowner' && !isRender;
   // the step hint: one dismissible chip at the canvas' bottom-left at every width; closed once per project and step.
@@ -1555,30 +1548,27 @@ export function WorkspacePage() {
           {requestButton}
         </>}
         onOpenLeft={() => openDrawer('left')} onOpenRight={() => openDrawer('right')}
-        onComments={docked ? () => setOwnerTab('comments') : () => setCommentsOpen((o) => !o)} commentsOpen={docked ? ownerTab === 'comments' : commentsOpen}
-        commentsMode={docked ? 'tab' : 'drawer'} commentsRef={commentsBtn} openComments={commentBadge}
         reviewNote={awaitingReason ? { text: awaitingReason, short: t('ws.awaitingShort'), soon: false }
           : viewer.role === 'designer' && due ? { text: t('workspace.reviewDueDesigner', { date: formatDateTime(due.at) }), short: t('ws.dueShort', { date: formatMonthDay(due.at) }), soon: due.soon } : null}
         autoApproved={(id) => isAutoApproved(id, milestones)}
         readOnlyNote={viewer.role === 'staff' || viewer.role === 'admin' ? t('workspace.readOnly') : undefined}
         rounds={roundsChip} />
 
-      <div className={`relative grid min-h-0 grid-cols-1 motion-safe:transition-[grid-template-columns] motion-safe:duration-200 motion-safe:ease-out ${cols}`}>
+      <div className={`relative grid min-h-0 grid-cols-1 ${cols}`}>
         {drawer && <div className={`fixed inset-0 ${Z.drawerBackdrop} bg-ink/30 lg:hidden`} onClick={() => setDrawer(null)} />}
 
         {/* left rail: floors → rooms, library, AI */}
-        <aside ref={leftRef} tabIndex={-1} inert={narrow && drawer !== 'left'} aria-label={t('ws.rail')} className={`${drawerCls('left')} w-[85vw] max-w-[320px] border-r border-line lg:w-auto lg:max-w-none ${railHidden ? 'lg:hidden' : ''}`}>
+        <aside ref={leftRef} tabIndex={-1} inert={narrow && drawer !== 'left'} aria-label={t('ws.rail')} className={`${drawerCls('left')} w-[85vw] max-w-[320px] border-r border-line lg:w-auto lg:max-w-none`}>
           <LeftRail tabs={railTabs.map((tb) => ({
             ...tb,
             label: t(tb.id === 'floors' ? 'ws.tabFloors' : tb.id === 'library' ? 'ws.tabLibrary' : 'aiCombo.tab'),
             icon: tb.id === 'floors' ? <Building2 aria-hidden className="h-4 w-4" /> : tb.id === 'library' ? <Library aria-hidden className="h-4 w-4" /> : <Sparkles aria-hidden className="h-4 w-4" />,
-          }))} value={activeLeft} onChange={setLeftTab} collapsed={leftCollapsed && !narrow} onCollapsed={narrow ? null : setLeftCollapsed}
+          }))} value={activeLeft} onChange={setLeftTab}
             panels={{
               floors: version && floor ? (
                 <FloorRoomTree floors={version.floors} floorId={floorId} onFloor={changeFloor} rooms={rooms} roomKey={roomKey}
                   onRoom={(k) => { pickRoom(k); setDrawer(null); }} floorCounts={floorCounts} roomCounts={roomCounts}
                   mineIds={isMember ? work.assignedRoomIds : undefined} roomChosen={roomChosen}
-                  onCollapse={soloRail && !narrow ? () => setLeftCollapsed(true) : undefined}
                   roomMeta={viewer.role === 'designer' ? (r) => (!r.has_name && !r.room_id ? <span className="block truncate text-[11px] font-normal text-subtext">{t('team.unnamed')}</span> : null) : undefined}
                   roomAction={viewer.role === 'designer' ? (r) => (r.room_id ? <>{aiRoomButton(r.room_id, r.name)}{ownerMenu(r.room_id, r.name)}</> : null)
                     // homeowner: who is in charge of the room (full name in the tooltip)
@@ -1614,10 +1604,6 @@ export function WorkspacePage() {
               <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 max-md:grid-cols-[minmax(0,1fr)] max-md:justify-items-center">
                 <div className="flex min-w-0 flex-col items-start gap-2 max-md:order-2 max-md:w-full">
                   <div className="flex min-w-0 max-w-full items-start gap-2">
-                    {railHidden && (
-                      <button type="button" onClick={() => setLeftCollapsed(false)} aria-label={t('ws.expandPanel')} title={t('ws.expandPanel')}
-                        className={`${floatIconBtn} pointer-events-auto hidden lg:inline-flex`}><PanelLeftOpen aria-hidden className="h-4 w-4" /></button>
-                    )}
                     <div className="pointer-events-auto min-w-0 max-w-full"><FloorSwitcher floors={version.floors} floorId={floorId} onFloor={changeFloor} /></div>
                   </div>
                   {floor.scene_json.warnings.length > 0 && viewer.role === 'designer' && tab === '2d' && !compareOn && (
@@ -1733,7 +1719,7 @@ export function WorkspacePage() {
                   <ComparePanel planRef={planRef} role={viewer.role} names={labels} fromId={version.id} toId={version.id} floorId={floorId} layers={layers} view={view2d} onViewChange={setView2d}
                     merge={{
                       base: version, elements: applyLayout(withPatches(baseElements, mergePatches(draftPatches(work.readyDrafts), work.leadWork)), work.readyDrafts, { dropRemoved: true }).elements, lines: summary.lines, selectedId: selEl,
-                      onPick: (id) => { if (isAddedItem(id)) return; patchCanvas({ selEl: id, selComment: null }); setRightTab('item'); setDrawer('right'); },
+                      onPick: (id) => { if (isAddedItem(id)) return; patchCanvas({ selEl: id, selComment: null }); setRightTab('item'); setPanelTab('details'); setDrawer('right'); },
                     }} />
                 ) : compareOn && compareTarget ? (
                   <ComparePanel planRef={planRef} role={viewer.role} names={labels} fromId={compareTarget.id} toId={version.id} floorId={floorId} layers={layers} view={view2d} onViewChange={setView2d} />
@@ -1816,19 +1802,26 @@ export function WorkspacePage() {
           )}
         </main>
 
-        {/* right: Inspector of the selection; for the homeowner (wide) Comments | Details */}
-        <aside ref={rightRef} tabIndex={-1} inert={narrow && drawer !== 'right'} aria-label={docked ? t('ws.panel') : t('ws.inspector')} className={`${drawerCls('right')} flex w-[90vw] max-w-sm flex-col border-l border-line lg:w-auto lg:max-w-none`}>
-          {docked && version && (
+        {/*
+          right, every role: Comments | Details (the Inspector of the selection), one fixed width; a drawer below 1024px.
+          Both tab panels stay mounted, so a reply being typed survives a switch to Details.
+        */}
+        <aside ref={rightRef} tabIndex={-1} inert={narrow && drawer !== 'right'} aria-label={t('ws.panel')} className={`${drawerCls('right')} flex w-[90vw] max-w-sm flex-col border-l border-line lg:w-auto lg:max-w-none`}>
+          {version && (
             <div className="flex h-11 shrink-0 items-center border-b border-line px-3">
-              <Segment<'comments' | 'details'> size="md" label={t('ws.panel')} value={ownerTab} onChange={setOwnerTab} items={[
+              <Segment<PanelTab> size="md" tabs="ws-panel" label={t('ws.panel')} value={panelTab} onChange={setPanelTab} items={[
                 { id: 'comments', label: <>{t('ws.tabComments')}<PopBadge n={commentBadge} /></> },
                 { id: 'details', label: t('ws.tabDetails') },
               ]} />
             </div>
           )}
-          {docked && version && ownerTab === 'comments' ? (
-            <div className="ws-fade-in min-h-0 flex-1 overflow-hidden">{commentPanel}</div>
-          ) : version ? (
+          {version && (
+            <div id="ws-panel-panel-comments" role="tabpanel" aria-labelledby="ws-panel-tab-comments" hidden={panelTab !== 'comments'}
+              className="ws-fade-in min-h-0 flex-1 overflow-hidden">{commentPanel}</div>
+          )}
+          {version ? (
+            <div id="ws-panel-panel-details" role="tabpanel" aria-labelledby="ws-panel-tab-details" hidden={panelTab !== 'details'}
+              className={`ws-fade-in min-h-0 flex-1 flex-col ${panelTab === 'details' ? 'flex' : 'hidden'}`}>
             <InspectorPanel mode={rightTab} onMode={setRightTab} hasItemView={isRender} empty={!room && !selElement} pulse={pulse}
               room={floor && (roomSummary && !room ? (
                 <RoomList rooms={rooms} onPick={pickRoom} />
@@ -1853,14 +1846,9 @@ export function WorkspacePage() {
                   onNextUnchosen={showProgress ? undefined : goNextUnchosen}
                   onRevert={editable && selElement && draft[selElement.id] ? () => revertItem(selElement.id) : undefined} />
               } />
+            </div>
           ) : <p className="p-4 text-sm text-subtext">{t('workspace.waitingDesigner')}</p>}
         </aside>
-
-        {commentPanel && !docked && (
-          <CommentsDrawer open={commentsOpen} onClose={() => setCommentsOpen(false)} returnFocus={commentsBtn}>
-            {commentPanel}
-          </CommentsDrawer>
-        )}
       </div>
 
       {/* only with something to track or save: never for the homeowner */}

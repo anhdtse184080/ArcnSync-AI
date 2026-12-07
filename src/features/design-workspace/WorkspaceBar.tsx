@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode, RefObject } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronDown, ChevronLeft, MessageSquare, PanelLeft, PanelRight } from 'lucide-react';
+import { ChevronDown, ChevronLeft, PanelLeft, PanelRight } from 'lucide-react';
 import { UserMenus } from '@/components/layout';
 import { StatusChip, Stepper, Z } from '@/components/ui';
 import { t, tList } from '@/i18n';
@@ -9,7 +9,7 @@ import type { UserRole } from '@/types/role';
 import { formatTime, roundsTone, versionLabel, versionMenu } from './logic';
 import type { VersionName } from './logic';
 import type { VersionSummary, VersionType } from './types';
-import { PopBadge, VersionBadge } from './wsUi';
+import { VersionBadge } from './wsUi';
 import { iconBtn, outlineBtn } from './wsClasses';
 
 /** Small dropdown: closes on outside click, Escape, or after an item runs. */
@@ -68,16 +68,8 @@ interface Props {
   secondary?: ReactNode;
   /** Below 1024px the side columns are drawers. */
   onOpenLeft: () => void;
-  /** Below 1024px: opens the Inspector drawer. */
+  /** Below 1024px: opens the right panel (Comments | Details) as a drawer. */
   onOpenRight: () => void;
-  /** Opens or closes the comments drawer. */
-  onComments: () => void;
-  /** Drawer open, or (docked) the Comments tab shown. */
-  commentsOpen: boolean;
-  /** tab: the comments are a docked tab (homeowner), so the button is pressed rather than expanded. */
-  commentsMode?: 'drawer' | 'tab';
-  commentsRef: RefObject<HTMLButtonElement | null>;
-  openComments: number;
   /** Designer: when the homeowner's review window ends. */
   reviewNote?: { text: string; short: string; soon: boolean } | null;
   /** Versions the scheduler approved when the review window ran out. */
@@ -91,7 +83,7 @@ interface Props {
 /** roundsTone → StatusChip tone (the chips call rose "red"). */
 const ROUND_TONE = { neutral: 'gray', amber: 'amber', rose: 'red' } as const;
 
-export function WorkspaceBar({ role, backTo, title, stage, versions, current, names, onVersion, canCompare, onCompare, step, primary, secondary, onOpenLeft, onOpenRight, onComments, commentsOpen, commentsMode = 'drawer', commentsRef, openComments, reviewNote, autoApproved, readOnlyNote, rounds }: Props) {
+export function WorkspaceBar({ role, backTo, title, stage, versions, current, names, onVersion, canCompare, onCompare, step, primary, secondary, onOpenLeft, onOpenRight, reviewNote, autoApproved, readOnlyNote, rounds }: Props) {
   const status = current ? t(`status.version.${current.status}`) : '';
   const nameOf = (v: VersionSummary): VersionName => names.get(v.id) ?? { kind: null, short: versionLabel(v.label, role), full: versionLabel(v.label, role), layoutId: null };
   return (
@@ -186,13 +178,8 @@ export function WorkspaceBar({ role, backTo, title, stage, versions, current, na
       <div className="ml-auto flex shrink-0 items-center gap-2 xl:ml-0">
         {secondary}
         {primary}
-        <button type="button" onClick={onOpenRight} aria-label={t('ws.inspector')} title={t('ws.inspector')} className={`${iconBtn} lg:hidden`}>
+        <button type="button" onClick={onOpenRight} aria-label={t('ws.panel')} title={t('ws.panel')} className={`${iconBtn} lg:hidden`}>
           <PanelRight aria-hidden className="h-5 w-5" />
-        </button>
-        <button ref={commentsRef} type="button" onClick={onComments} aria-label={t('workspace.comments')} title={t('workspace.comments')} aria-expanded={commentsMode === 'drawer' ? commentsOpen : undefined} aria-pressed={commentsMode === 'tab' ? commentsOpen : undefined}
-          className={`${iconBtn} relative ${commentsOpen ? 'bg-brand-soft text-brand hover:bg-brand-soft hover:text-brand' : ''}`}>
-          <MessageSquare aria-hidden className="h-5 w-5" />
-          <PopBadge n={openComments} className="absolute -right-1 -top-1" />
         </button>
         <span aria-hidden className="mx-1 hidden h-6 w-px bg-line sm:block" />
         <UserMenus role={role} showBadge={false} />

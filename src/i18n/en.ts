@@ -1233,9 +1233,6 @@ export const en = {
     libraryAtProducts: 'Library is available at the Products step',
     libraryTeamOnly: 'Library is for the design team',
     aiOff: 'AI is not available for this version',
-    // vi: Thu gọn bảng · Mở bảng
-    collapsePanel: 'Collapse panel',
-    expandPanel: 'Show floors and rooms',
     // vi: Chỉ có ở chế độ 3D · Chỉ có ở chế độ 2D
     only3d: 'Available in 3D',
     only2d: 'Available in 2D',
@@ -1246,10 +1243,8 @@ export const en = {
     roomsOnFloor: 'Rooms on this floor',
     // vi: Thanh công cụ · Xem · Điều hướng · Hiển thị · Góp ý · Xuất file
     ribbon: { label: 'Tools', view: 'View', navigate: 'Navigate', display: 'Display', review: 'Review', export: 'Export' },
-    // vi: Bảng bên trái · Thu gọn · Mở rộng
+    // vi: Bảng bên trái
     rail: 'Side panel',
-    railCollapse: 'Collapse side panel',
-    railExpand: 'Expand side panel',
     // vi: Tầng & phòng · Thư viện
     tabFloors: 'Floors & rooms',
     tabLibrary: 'Library',
@@ -1263,8 +1258,6 @@ export const en = {
     inspector: 'Inspector',
     inspectorEmpty: 'Select an item or room on the plan',
     inspectorEmptyHint: 'Its details, product and alternatives show here.',
-    // vi: Đóng bình luận
-    closeComments: 'Close comments',
     // vi: Thanh trạng thái
     statusBar: 'Status',
     // vi: Chuyển tầng
@@ -1292,7 +1285,8 @@ export const en = {
     designerRooms: { one: '{n} room', other: '{n} rooms' },
     // vi: Nhà thiết kế phụ trách
     designersLegend: 'Designers',
-    panel: 'Details',
+    // vi: Bình luận và chi tiết
+    panel: 'Comments and details',
     tabRoom: 'Room',
     tabItem: 'Selected item',
     wholeFloor: 'Whole floor',
@@ -1548,6 +1542,8 @@ export const en = {
     glb: 'Download .glb',
     png: 'Save .png',
     loadFailed: "The 3D view couldn't load. Check your connection and try again.",
+    // vi: Trình duyệt không khởi động được 3D (WebGL bị tắt hoặc bị chặn). Tải lại trang; nếu vẫn lỗi, khởi động lại trình duyệt.
+    webglFailed: "Your browser couldn't start the 3D view (WebGL is off or blocked). Try again to reload the page; if that doesn't help, restart the browser.",
     glbFailed: "Couldn't export the .glb file",
     blocked: { one: "Couldn't load the 3D model for {n} item (no access or server error). Showing a box instead.", other: "Couldn't load the 3D model for {n} items (no access or server error). Showing boxes instead." },
     missing: { one: '{n} chosen item has no model file yet, so the category placeholder is shown.', other: '{n} chosen items have no model file yet, so the category placeholder is shown.' },

@@ -16,20 +16,20 @@ export class DesignPage {
   }
 
   /**
-   * Comments live in a drawer opened from the top bar's Comments button (open by default for the homeowner).
-   * The button toggles, so it is only clicked while the drawer is closed.
+   * Comments are the "Comments" tab of the right panel, for every role (selected by default for the homeowner).
+   * The tab's name may end with the open-comment count, so it is matched by its start.
    */
   async openComments(): Promise<Locator> {
-    const button = this.page.getByRole('button', { name: /^comments$|^bình luận$/i }).first();
-    await expect(button).toBeVisible();
-    if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
-    await expect(button).toHaveAttribute('aria-expanded', 'true');
-    const drawer = this.page.getByRole('region', { name: /^comments$|^bình luận$/i }).first();
-    await expect(drawer).toBeVisible();
-    return drawer;
+    const tab = this.page.getByRole('tab', { name: /^(comments|bình luận)/i }).first();
+    await expect(tab).toBeVisible();
+    if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    const panel = this.page.locator('#ws-panel-panel-comments');
+    await expect(panel).toBeVisible();
+    return panel;
   }
 
-  /** Open Comments and locate a thread by its visible text in the drawer. */
+  /** Open Comments and locate a thread by its visible text in the Comments tab. */
   async commentList(commentText: string): Promise<Locator> {
     const drawer = await this.openComments();
     return drawer.getByText(commentText, { exact: true });

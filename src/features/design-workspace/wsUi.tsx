@@ -42,10 +42,15 @@ export function Switch({ checked, onChange, label, children, size = 'md', classN
 }
 
 /** Radio group of tool buttons (2D | 3D, Pan | Orbit). accent: the drag mode, its active choice is olive. */
-export function Segment<T extends string>({ label, value, onChange, items, accent, size = 'sm' }: {
+export function Segment<T extends string>({ label, value, onChange, items, accent, size = 'sm', tabs }: {
   label: string; value: T; onChange: (v: T) => void; items: { id: T; label: ReactNode; title?: string }[]; accent?: boolean;
   /** md: 32px targets, for the ribbon. */
   size?: 'sm' | 'md';
+  /**
+   * Set: a tablist instead of a radiogroup, with this id prefix. Tab x is `${tabs}-tab-x` and controls the tabpanel
+   * `${tabs}-panel-x`, which the caller renders.
+   */
+  tabs?: string;
 }) {
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
@@ -57,11 +62,14 @@ export function Segment<T extends string>({ label, value, onChange, items, accen
     (e.currentTarget.children[next] as HTMLElement).focus();
   };
   return (
-    <div role="radiogroup" aria-label={label} onKeyDown={onKey} className="flex gap-0.5 rounded-md bg-muted p-0.5">
+    <div role={tabs ? 'tablist' : 'radiogroup'} aria-label={label} onKeyDown={onKey} className="flex gap-0.5 rounded-md bg-muted p-0.5">
       {items.map((it) => {
         const on = value === it.id;
+        const a11y = tabs
+          ? { role: 'tab', 'aria-selected': on, id: `${tabs}-tab-${it.id}`, 'aria-controls': `${tabs}-panel-${it.id}` }
+          : { role: 'radio', 'aria-checked': on };
         return (
-          <button key={it.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={it.title} onClick={() => onChange(it.id)}
+          <button key={it.id} type="button" {...a11y} tabIndex={on ? 0 : -1} title={it.title} onClick={() => onChange(it.id)}
             className={`${base} ${size === 'md' ? 'h-8 min-w-8 px-2' : 'h-6 px-2.5'} ${on ? (accent ? 'bg-brand text-surface' : 'bg-surface text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)]') : 'text-ink-2 hover:bg-surface/60 hover:text-ink'}`}>
             {it.label}
           </button>
