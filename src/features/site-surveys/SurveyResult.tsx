@@ -176,7 +176,7 @@ export function SurveyResult({ survey, photosEditable, onFloorPhotos, onStale, o
                   ))}
                 </tbody>
               </table>
-            ) : <p className="mt-2 text-sm text-slate-500">{t('siteSurvey.noRooms')}</p>}
+            ) : null}
             <FloorPhotos floor={f} editable={photosEditable} onChange={(photos) => onFloorPhotos(f.id, photos)} onStale={onStale} onMessage={onMessage} />
           </section>
         ))}
