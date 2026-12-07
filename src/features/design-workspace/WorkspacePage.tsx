@@ -1835,7 +1835,8 @@ export function WorkspacePage() {
               item={
                 <ItemPanel role={viewer.role} element={selElement} elements={elements} editable={editable} onSelect={clickElement}
                   onChange={(patch) => { patchSelected(patch); if (patch.product) pickProduct(patch.product); }}
-                  onBrowse={selElement?.category && !optionsLocked ? () => setCatalogOpen(true) : undefined}
+                  // the catalog API (GET /products) is for the team; the homeowner picks from the alternatives only
+                  onBrowse={selElement?.category && !optionsLocked && viewer.role !== 'homeowner' ? () => setCatalogOpen(true) : undefined}
                   optionsLocked={optionsLocked ? t('ws.optionsLocked') : undefined}
                   canComment={canComment} leadTools={leadEditing && !previewing} note={itemNote}
                   noteAvatar={itemOwner ? <Avatar id={itemOwner.designerId} name={itemOwner.designerName} label={avatars[itemOwner.designerId]} /> : undefined}
