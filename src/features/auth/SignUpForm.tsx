@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Logo, PasswordInput } from '@/components/common';
 import { ApiError, registerUser } from '@/services/authService';
+import { isValidPassword, isValidPhone, passwordMessage, phoneMessage } from '@/lib/validation';
 
 type FieldName =
   | 'fullName'
@@ -14,9 +15,7 @@ type FieldName =
 
 type FieldErrors = Partial<Record<FieldName, string>>;
 
-const PHONE_REGEX = /^0[0-9]{9}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const MIN_PASSWORD_LENGTH = 6;
 
 const FORM_FIELDS: FieldName[] = [
   'fullName',
@@ -102,9 +101,8 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
 
     if (!phone.trim()) {
       errors.phone = 'Please enter your phone number.';
-    } else if (!PHONE_REGEX.test(phone.trim())) {
-      errors.phone =
-        'Enter a 10-digit phone number starting with 0.';
+    } else if (!isValidPhone(phone)) {
+      errors.phone = phoneMessage();
     }
 
     if (!email.trim()) {
@@ -116,8 +114,8 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
 
     if (!password) {
       errors.password = 'Please enter a password.';
-    } else if (password.length < MIN_PASSWORD_LENGTH) {
-      errors.password = `Password must contain at least ${MIN_PASSWORD_LENGTH} characters.`;
+    } else if (!isValidPassword(password)) {
+      errors.password = passwordMessage();
     }
 
     if (!confirmPassword) {

@@ -27,6 +27,8 @@ interface Props {
   mineIds?: readonly string[];
   /** Homeowner (no tab strip): the rail's collapse button, in this header. */
   onCollapse?: () => void;
+  /** Rooms (room ids) of the designer picked in the "Show designers" legend: a soft ring around their rows. */
+  highlightIds?: readonly string[];
 }
 
 /** Row of the tree: the selected room gets the olive soft fill and a 2px bar on its left edge. */
@@ -35,7 +37,7 @@ const row = (on: boolean) => `relative flex min-w-0 flex-1 items-center gap-2 ro
   : 'text-ink-2 hover:bg-muted hover:text-ink'}`;
 
 /** Floors → Rooms. Clicking a room zooms the 2D/3D view to it; clicking it again clears the selection. */
-export function FloorRoomTree({ floors, floorId, onFloor, rooms, roomKey, onRoom, floorCounts, roomCounts, roomChosen, roomMeta, roomAction, mineIds, onCollapse }: Props) {
+export function FloorRoomTree({ floors, floorId, onFloor, rooms, roomKey, onRoom, floorCounts, roomCounts, roomChosen, roomMeta, roomAction, mineIds, onCollapse, highlightIds }: Props) {
   const sorted = [...floors].sort((a, b) => a.level - b.level);
   const multi = sorted.length > 1;
   const isMine = (r: RoomInfo) => !!mineIds && !!r.room_id && mineIds.includes(r.room_id);
@@ -48,7 +50,7 @@ export function FloorRoomTree({ floors, floorId, onFloor, rooms, roomKey, onRoom
       {shown.map((r) => {
         const on = r.key === roomKey;
         return (
-          <li key={r.key} className="flex min-w-0 items-center gap-1">
+          <li key={r.key} className={`flex min-w-0 items-center gap-1 rounded-md ${r.room_id && highlightIds?.includes(r.room_id) ? 'bg-brand-soft/40 ring-1 ring-inset ring-brand/40' : ''}`}>
             <button type="button" aria-pressed={on} onClick={() => onRoom(on ? null : r.key)}
               className={row(on)}>
               {/* the name keeps its width: the area is cut first */}

@@ -5,6 +5,7 @@ import { roleBadgeClass } from '@/components/ui/status';
 import { ApiError, getCurrentUser } from '@/services/authService';
 import { changeMyPassword, getMyProfile, updateMyProfile, type UserProfile } from '@/services/userService';
 import { ROLE_CONFIG } from '@/types/role';
+import { isValidPassword, isValidPhone, passwordMessage, phoneMessage } from '@/lib/validation';
 
 const fieldClass = 'mt-1.5 w-full rounded-xl border border-control bg-sand-100 px-4 py-3 text-sm text-ink outline-none transition focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand-soft disabled:cursor-not-allowed disabled:bg-sand-100 disabled:text-subtext';
 function apiErrorMessage(error: unknown, action: 'load' | 'profile' | 'password'): string {
@@ -56,6 +57,7 @@ export const ProfileSettings: React.FC = () => {
   const saveProfile = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!profile) return;
+    if (phone.trim() && !isValidPhone(phone)) { setNotice({ text: phoneMessage(), error: true }); return; }
     setSavingProfile(true);
     setNotice(null);
     try {
@@ -71,6 +73,7 @@ export const ProfileSettings: React.FC = () => {
 
   const savePassword = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!isValidPassword(newPassword)) { setNotice({ text: passwordMessage(), error: true }); return; }
     if (newPassword !== confirmPassword) {
       setNotice({ text: 'The new password and confirmation do not match.', error: true });
       return;

@@ -3,9 +3,9 @@ import type { FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Logo, PasswordInput } from '@/components/common';
 import { resetPassword } from '@/services/authService';
+import { isValidPassword, passwordMessage } from '@/lib/validation';
 import { PENDING_RESET_EMAIL_KEY } from './ForgotPasswordPage';
 
-const MIN_PASSWORD_LENGTH = 8;
 
 type FieldErrors = { otp?: string; newPassword?: string; confirmPassword?: string };
 
@@ -56,8 +56,7 @@ export const ResetPasswordPage: React.FC = () => {
     const errors: FieldErrors = {};
     if (!otp.trim()) errors.otp = 'Please enter the OTP code';
     if (!newPassword) errors.newPassword = 'Please enter a new password';
-    else if (newPassword.length < MIN_PASSWORD_LENGTH)
-      errors.newPassword = `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
+    else if (!isValidPassword(newPassword)) errors.newPassword = passwordMessage();
     if (!confirmPassword) errors.confirmPassword = 'Please confirm your new password';
     else if (newPassword !== confirmPassword) errors.confirmPassword = 'Passwords do not match';
     setFieldErrors(errors);

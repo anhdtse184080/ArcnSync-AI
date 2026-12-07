@@ -7,6 +7,8 @@ const WIDTH = 300;
 const HEIGHT = 176;
 /** Room taken by `extra` (the suggested product chip). */
 const EXTRA_HEIGHT = 60;
+/** Height of the one-line note under the text box ("Goes to Khoa"). */
+const NOTE_HEIGHT = 26;
 const GAP = 12;
 
 interface Props {
@@ -26,6 +28,8 @@ interface Props {
   nudge?: number;
   /** Shown under the title, e.g. the product the homeowner suggests with this comment. */
   extra?: ReactNode;
+  /** One line under the text box, e.g. who the comment goes to. Display only. */
+  note?: ReactNode;
 }
 
 /**
@@ -46,7 +50,7 @@ export function CommentHint({ x, y, bounds, onSwitch2D }: { x: number; y: number
 }
 
 /** Comment box opened right where the user clicked in comment mode. Enter sends, Shift+Enter adds a line, Esc cancels. */
-export function QuickComment({ title, placeholder, x, y, bounds, onSend, onCancel, onTextChange, nudge = 0, extra }: Props) {
+export function QuickComment({ title, placeholder, x, y, bounds, onSend, onCancel, onTextChange, nudge = 0, extra, note }: Props) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -54,7 +58,7 @@ export function QuickComment({ title, placeholder, x, y, bounds, onSend, onCance
 
   // open to the lower right of the click, flipping when it would leave the canvas
   const left = Math.max(GAP, Math.min(x + GAP + WIDTH > bounds.width ? x - GAP - WIDTH : x + GAP, bounds.width - WIDTH - GAP));
-  const height = HEIGHT + (extra ? EXTRA_HEIGHT : 0);
+  const height = HEIGHT + (extra ? EXTRA_HEIGHT : 0) + (note ? NOTE_HEIGHT : 0);
   const top = Math.max(GAP, Math.min(y + GAP + height > bounds.height ? y - GAP - height : y + GAP, bounds.height - height - GAP));
 
   const send = async () => {
@@ -77,6 +81,7 @@ export function QuickComment({ title, placeholder, x, y, bounds, onSend, onCance
       <textarea ref={area} rows={3} value={text} disabled={busy} onChange={(e) => { setText(e.target.value); onTextChange?.(!!e.target.value.trim()); }}
         aria-label={title} placeholder={placeholder}
         className="block w-full resize-none rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink outline-none transition placeholder:text-subtext focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:bg-canvas" />
+      {note && <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-2">{note}</div>}
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="text-xs text-subtext">{t('ws.quickHint')}</span>
         <div className="flex gap-1.5">

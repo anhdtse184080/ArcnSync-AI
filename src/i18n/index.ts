@@ -68,12 +68,17 @@ export function errorText(e: unknown): string {
     }
     if (err.code === 'COMMENTS_OPEN') return t('errors.COMMENTS_OPEN', { n: Number(d.openComments ?? 1) });
     if (err.code === 'PRODUCTS_NOT_CHOSEN') return t('errors.PRODUCTS_NOT_CHOSEN', { n: Number(d.unchosen ?? 1) });
+    if (err.code === 'PRODUCTS_UNAVAILABLE') {
+      const names = [...new Set(((d.elements as { productName?: string }[] | undefined) ?? []).map((x) => x.productName).filter(Boolean))];
+      return t('errors.PRODUCTS_UNAVAILABLE', { products: names.join(', ') || '—' });
+    }
     if (err.code === 'REVISION_LIMIT_REACHED' && d.used !== undefined && d.limit !== undefined) {
       return t('errors.REVISION_LIMIT_REACHED_COUNT', { used: Number(d.used), limit: Number(d.limit) });
     }
     if (err.code === 'PREVIOUS_MILESTONE_UNPAID') return milestoneUnpaidText(typeof d.stageType === 'string' ? d.stageType : null);
     if (err.code === 'DOWNLOAD_FORBIDDEN' && d.reason === 'PAYMENT_REQUIRED') return t('errors.DOWNLOAD_PAYMENT_REQUIRED');
     if (err.code === 'DOWNLOAD_FORBIDDEN' && d.reason === 'NOT_SUBMITTED') return t('errors.DOWNLOAD_NOT_SUBMITTED');
+    if (err.code === 'DOWNLOAD_FORBIDDEN' && d.reason === 'USE_ROOM_FILE') return t('errors.DOWNLOAD_USE_ROOM_FILE');
     const mapped = t(`errors.${err.code}`);
     if (mapped !== `errors.${err.code}`) return mapped;
     if (err.code.endsWith('NOT_FOUND')) return t('errors.notFound');

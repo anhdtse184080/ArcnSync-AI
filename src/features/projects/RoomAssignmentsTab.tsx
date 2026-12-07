@@ -13,6 +13,7 @@ import {
 } from '@/features/projects/projectApi';
 import { isUuid } from '@/features/projects/services/contractsApi';
 import { Button, Modal, toast } from '@/components/ui';
+import { movedDraftsMessages } from './movedDrafts';
 
 interface RoomAssignmentsTabProps {
   projectId: string;
@@ -116,8 +117,8 @@ export const RoomAssignmentsTab: React.FC<RoomAssignmentsTabProps> = ({ projectI
     .map((room) => ({ room, value: (draft[room.roomId] ?? '').trim() }))
     .filter(({ room, value }) => value !== room.designerId)
     .map(({ room, value }) => ({ roomId: room.roomId, designerId: value ? value : null }));
-  // Moving a room off its designer: confirm first. Given to another designer, its unmerged drafts are discarded;
-  // unassigned, they move to the Lead.
+  // Moving a room off its designer: confirm first. Its unmerged drafts move with it: to the new designer, or to the
+  // Lead when unassigned.
   const movedOff = changes.filter((c) => !!rows.find((r) => r.roomId === c.roomId)?.designerId);
   const discardsDrafts = movedOff.length > 0;
   const onlyUnassign = movedOff.every((c) => c.designerId === null);
@@ -133,6 +134,7 @@ export const RoomAssignmentsTab: React.FC<RoomAssignmentsTabProps> = ({ projectI
       setRooms(res.items);
       setDraft(Object.fromEntries(res.items.map((item) => [item.roomId, item.designerId])));
       toast.success(t('projectDetail.roomAssign.saved'));
+      for (const m of movedDraftsMessages(res.movedDrafts, (id) => options.find((o) => o.id === id)?.name, leadDesignerId)) toast.success(m);
     } catch (err) {
       toast.error(saveErrorText(err));
     } finally {

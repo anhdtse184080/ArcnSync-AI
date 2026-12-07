@@ -248,8 +248,36 @@ export const commentPlaceholder = (target: CommentTarget | null, isRender: boole
 /** A comment must not carry an element id from another version. */
 export const targetInVersion = (target: CommentTarget, elements: readonly Pick<DesignElement, 'id'>[]) =>
   target.kind !== 'element' || elements.some((e) => e.id === target.element.id);
-/** Có danh mục (model minh hoạ) nhưng chưa chọn sản phẩm. */
-export const isNotChosenItem = (e: DesignElement) => e.choice === 'NOT_CHOSEN';
+/**
+ * The chosen product is no longer sold: INACTIVE, or its supplier is not active (backend `selection.available`, or the
+ * items of a 422 PRODUCTS_UNAVAILABLE). It must be replaced before approval, so it counts as not chosen.
+ */
+export const isDiscontinuedItem = (e: Pick<DesignElement, 'product'>) => !!e.product?.unavailable;
+/** Có danh mục (model minh hoạ) nhưng chưa chọn sản phẩm, hoặc sản phẩm đã ngừng kinh doanh. */
+export const isNotChosenItem = (e: DesignElement) => e.choice === 'NOT_CHOSEN' || isDiscontinuedItem(e);
+/** The item's choice chip: Unidentified, Discontinued, Chosen or Not chosen. */
+export const itemChoice = (e: DesignElement): 'UNIDENTIFIED' | 'DISCONTINUED' | 'CHOSEN' | 'NOT_CHOSEN' =>
+  isUnknownItem(e) ? 'UNIDENTIFIED' : isDiscontinuedItem(e) ? 'DISCONTINUED' : e.product ? 'CHOSEN' : 'NOT_CHOSEN';
+
+export interface UnavailableProduct { elementId: string; productId: string; productName: string }
+/** Items of a 422 PRODUCTS_UNAVAILABLE (`details.elements`); [] for any other error. */
+export function unavailableProducts(e: unknown): UnavailableProduct[] {
+  const err = (e ?? {}) as { code?: string; details?: { elements?: unknown } };
+  if (err.code !== 'PRODUCTS_UNAVAILABLE' || !Array.isArray(err.details?.elements)) return [];
+  return (err.details.elements as Partial<UnavailableProduct>[])
+    .filter((x): x is UnavailableProduct => typeof x?.elementId === 'string')
+    .map((x) => ({ elementId: x.elementId, productId: String(x.productId ?? ''), productName: String(x.productName ?? '') }));
+}
+/** Marks the products of these items as no longer sold (the backend said so on approve). Same array when none match. */
+export function markDiscontinued<T extends Pick<DesignElement, 'id' | 'product'>>(elements: T[], ids: readonly string[]): T[] {
+  if (!ids.length || !elements.some((e) => e.product && !e.product.unavailable && ids.includes(e.id))) return elements;
+  return elements.map((e) => (e.product && !e.product.unavailable && ids.includes(e.id) ? { ...e, product: { ...e.product, unavailable: true } } : e));
+}
+/**
+ * Product options the homeowner may not see yet: 422 PREVIOUS_MILESTONE_UNPAID (the layout installment is not paid).
+ * Shown as a quiet line, not as an error.
+ */
+export const isQuietOptionsError = (e: unknown) => (e as { code?: string } | null)?.code === 'PREVIOUS_MILESTONE_UNPAID';
 
 export type DiffKind = 'added' | 'removed' | 'moved' | 'replaced' | 'changed';
 export const DIFF_COLORS: Record<DiffKind, string> = { added: '#16a34a', removed: '#dc2626', moved: '#d97706', replaced: '#7c3aed', changed: '#2563eb' };
@@ -461,8 +489,9 @@ export function can(action: Action, { role, version, project, projectRole = null
   if (action === 'manageTeam') return (role === 'staff' || role === 'admin') && !closed ? yes : no;
   if (action === 'assignRooms') return lead && !closed ? yes : no;
   if (action === 'uploadFirst') return lead && project.status === 'IN_DESIGN' ? yes : no;
-  // Backend GET /design-versions/:id/file: assigned designers and Admin (Customer / Staff → 403 DOWNLOAD_FORBIDDEN).
-  if (action === 'download') return lead || member || role === 'admin' ? yes : no;
+  // Backend GET /design-versions/:id/file: the Lead and Admin (Customer / Staff → 403 DOWNLOAD_FORBIDDEN; a Member → 403
+  // DOWNLOAD_FORBIDDEN reason USE_ROOM_FILE: Members get GET /design-versions/:id/room-file, their rooms' items only).
+  if (action === 'download') return lead || role === 'admin' ? yes : no;
   if (action === 'exportFiles') return lead || member ? yes : no;
   if (action === 'majorRevision') return !lead ? no : revisionsLeft === 0 ? { ok: false, reason: t('reasons.noMajorLeft') } : yes;
   if (!version) return no;
@@ -627,18 +656,20 @@ export function firstOwnRoom(floors: readonly { id: string; level: number; scene
 type Pickable = Pick<DesignElement, 'id' | 'category' | 'product'>;
 /** Items counted by the product-selection progress: the viewer may edit them and they have a category to choose from. */
 const selectable = <T extends Pickable>(elements: readonly T[], canEdit: (e: T) => boolean) => elements.filter((e) => !!e.category && canEdit(e));
+/** A product is chosen and still sold: a discontinued one counts as not chosen. */
+const hasLiveProduct = (e: Pickable) => !!e.product && !isDiscontinuedItem(e);
 
 /** "Selected done/total": items the viewer may choose a product for, and how many already have one (draft applied). */
 export function selectionProgress<T extends Pickable>(elements: readonly T[], canEdit: (e: T) => boolean): { done: number; total: number } {
   const own = selectable(elements, canEdit);
-  return { done: own.filter((e) => !!e.product).length, total: own.length };
+  return { done: own.filter(hasLiveProduct).length, total: own.length };
 }
 
 /** The next item still without a product, after `currentId` in list order and wrapping to the start; null when all are chosen. */
 export function nextUnchosen<T extends Pickable>(elements: readonly T[], currentId: string | null, canEdit: (e: T) => boolean): T | null {
   const at = currentId ? elements.findIndex((e) => e.id === currentId) : -1;
   const ordered = [...elements.slice(at + 1), ...elements.slice(0, at + 1)];
-  return selectable(ordered, canEdit).find((e) => !e.product && e.id !== currentId) ?? null;
+  return selectable(ordered, canEdit).find((e) => !hasLiveProduct(e) && e.id !== currentId) ?? null;
 }
 
 /** The unsaved changes without the ones for `id` (undo one item); the same object when it had none. */

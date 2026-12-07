@@ -1,11 +1,12 @@
 // No '@/' imports here: unit-tested with node --test (contactForm.test.ts).
 import type { ContactInput, InquiryPropertyType, InquiryTopic } from './inquiryApi';
+import { PHONE_REGEX } from '../../lib/validation.ts';
 
 export const CONTACT_FULL_NAME_MAX = 100;
 export const CONTACT_EMAIL_MAX = 255;
 export const CONTACT_MESSAGE_MAX = 5000;
-/** Same pattern as backend PHONE_PATTERN: 9–15 digits, optional leading +. */
-export const CONTACT_PHONE_PATTERN = /^\+?\d{9,15}$/;
+/** Same pattern as backend PHONE_PATTERN: Vietnamese mobile (src/lib/validation.ts). */
+export const CONTACT_PHONE_PATTERN = PHONE_REGEX;
 export const CONTACT_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const VALID_TOPICS: readonly InquiryTopic[] = ['NEW_PROJECT', 'CONSULTATION', 'PARTNERSHIP', 'SUPPORT', 'OTHER'];

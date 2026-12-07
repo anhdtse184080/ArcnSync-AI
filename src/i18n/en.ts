@@ -23,6 +23,13 @@ export const en = {
     sampleData: 'Sample data – not connected to API',
     showingOf: 'Showing the latest {shown} of {total}. Narrow the filters to see the rest.',
   },
+  /** Shared form rules (src/lib/validation.ts), same as the backend. */
+  validation: {
+    // vi: Số điện thoại phải là số di động Việt Nam (10 số, bắt đầu bằng 03/05/07/08/09)
+    phone: 'Enter a Vietnamese mobile number (10 digits, starting with 03/05/07/08/09).',
+    // vi: Mật khẩu phải có ít nhất 8 ký tự, gồm cả chữ và số
+    password: 'Password must be at least 8 characters and contain both letters and numbers.',
+  },
   nav: {
     myProjects: 'My projects',
     account: 'Account',
@@ -88,7 +95,8 @@ export const en = {
     },
     version: { DRAFT: 'Draft', SUBMITTED: 'In review', REVISION_REQUESTED: 'Changes requested', APPROVED: 'Approved', SUPERSEDED: 'Superseded' },
     comment: { OPEN: 'Open', ADDRESSED: 'Addressed', RESOLVED: 'Resolved' },
-    choice: { CHOSEN: 'Chosen', NOT_CHOSEN: 'Not chosen', UNIDENTIFIED: 'Unidentified item' },
+    // vi: DISCONTINUED = Ngừng kinh doanh
+    choice: { CHOSEN: 'Chosen', NOT_CHOSEN: 'Not chosen', UNIDENTIFIED: 'Unidentified item', DISCONTINUED: 'Discontinued' },
     stage: { CONCEPT: 'Concept', LAYOUT_2D: 'Layout', RENDER_3D: 'Products' },
     flag: { NEEDS_ME: 'Needs my action' },
     projectRole: { LEAD: 'Lead', MEMBER: 'Member' },
@@ -186,9 +194,15 @@ export const en = {
     assignedToYou: 'Assigned to you',
     notYourRoom: 'This room is not assigned to you.',
     reassignTitle: 'Change the designer of this room?',
-    reassignBody: 'This room has a draft. Changing the designer deletes it.',
+    // vi: {name} có thay đổi chưa duyệt trong phòng này. Chúng sẽ chuyển sang {to}.
+    reassignBody: '{name} has unsaved changes in this room. They will move to {to}.',
     reassign: 'Change designer',
-    unassignBody: 'Drafts in this room will move to the Lead Designer.',
+    // vi: {name} có thay đổi chưa duyệt trong phòng này. Chúng sẽ chuyển sang Lead.
+    unassignBody: '{name} has unsaved changes in this room. They will move to the Lead.',
+    // vi: Đã chuyển {n} bản nháp sang {name}
+    movedDrafts: { one: 'Moved {n} draft to {name}', other: 'Moved {n} drafts to {name}' },
+    // vi: Lead
+    theLead: 'the Lead',
     assign: 'Assign',
     assignTooltip: 'Assign designer',
     change: 'Change',
@@ -640,7 +654,8 @@ export const en = {
       errProjectClosed: 'Cannot update room assignments for a completed or cancelled project.',
       errInvalidPayload: 'Invalid payload. Please check duplicated rooms or invalid IDs.',
       confirmTitle: 'Change room assignments?',
-      confirmBody: 'Changing a room designer will discard any unmerged design drafts for that room. Are you sure you want to proceed?',
+      // vi: Bản nháp chưa gộp của phòng sẽ chuyển sang nhà thiết kế mới (hoặc sang Lead nếu bỏ phân công).
+      confirmBody: "A room's unmerged drafts move with it to the new designer (or to the Lead if the room is unassigned).",
       confirmBodyUnassign: 'Drafts in these rooms will move to the Lead Designer.',
       confirm: 'Save changes',
       reassign: 'Designer for {room}',
@@ -1268,6 +1283,12 @@ export const en = {
     expand: 'Show floors and rooms',
     showFurniture: 'Show furniture',
     showLights: 'Show lights',
+    // vi: Hiện nhà thiết kế
+    showDesigners: 'Show designers',
+    // vi: {n} phòng
+    designerRooms: { one: '{n} room', other: '{n} rooms' },
+    // vi: Nhà thiết kế phụ trách
+    designersLegend: 'Designers',
     panel: 'Details',
     tabRoom: 'Room',
     tabItem: 'Selected item',
@@ -1322,6 +1343,12 @@ export const en = {
     alternatives: 'Alternatives in this category',
     browseCatalog: 'See more in catalog',
     noAlternatives: 'No other products in this category.',
+    // vi: Có thể chọn sản phẩm sau khi thanh toán đợt bản vẽ bố trí.
+    optionsLocked: 'Product choices open after the layout payment.',
+    // vi: Sản phẩm này đã ngừng kinh doanh. Hãy chọn sản phẩm khác.
+    discontinuedHelp: 'This product is no longer sold. Choose another one.',
+    // vi: Chọn sản phẩm khác
+    chooseAnother: 'Choose another',
     swap: 'Swap',
     // vi: Chọn cho cả {count} món
     pickForAll: 'Use for all {count} {category}',
@@ -1423,6 +1450,8 @@ export const en = {
     hint: 'To comment on an item or pin a spot on the 2D plan, turn on Comment mode (C) and click it on the drawing.',
     forItem: 'Comment on {name}',
     forSpot: 'Comment on the pinned spot',
+    // vi: Gửi tới {name}
+    goesTo: 'Goes to {name}',
     forGeneral: 'General comment on this version',
     placeholder: 'Write your comment…',
     placeholderItem: 'Ask for another model, color or material of this item…',
@@ -1641,6 +1670,10 @@ export const en = {
     requestChanges: 'Ask for changes',
     requestChangesTitle: 'Ask for changes',
     requestChangesHint: 'The design goes back to product selection. Lead changes the products, you approve them again, and you get a new quotation.',
+    // vi: Còn {n} lượt yêu cầu thay đổi
+    changeRequestsLeft: { one: '{n} change request left', other: '{n} change requests left' },
+    // vi: Đã hết lượt yêu cầu thay đổi. Hãy liên hệ nhân viên phụ trách.
+    noChangeRequestsLeft: 'No change requests left. Contact your staff.',
     downloadCsv: 'Download CSV',
     downloadPdf: 'Download PDF',
     validUntilField: 'Valid until',
@@ -1895,7 +1928,8 @@ export const en = {
       fullNameTooLong: 'Full name must be at most 100 characters.',
       emailRequired: 'Enter your email address.',
       emailInvalid: 'Enter a valid email address.',
-      phoneInvalid: 'Enter 9–15 digits, optionally starting with +.',
+      // vi: Số điện thoại phải là số di động Việt Nam (10 số, bắt đầu bằng 03/05/07/08/09)
+      phoneInvalid: 'Enter a Vietnamese mobile number (10 digits, starting with 03/05/07/08/09).',
       topicInvalid: 'Choose a topic.',
       propertyTypeInvalid: 'Choose a valid property type.',
       messageRequired: 'Enter your message.',
@@ -2430,6 +2464,14 @@ export const en = {
     UNKNOWN_BLOCKS: 'Unidentified items remain: {blocks}. Rename the blocks in AutoCAD and upload again.',
     COMMENTS_OPEN: { one: '{n} comment is still open. Resolve it before approving.', other: '{n} comments are still open. Resolve them before approving.' },
     PRODUCTS_NOT_CHOSEN: { one: '{n} item has no product yet.', other: '{n} items have no product yet.' },
+    // vi: Một số sản phẩm không còn kinh doanh: {products}. Nhà thiết kế sẽ thay sản phẩm khác.
+    PRODUCTS_UNAVAILABLE: 'Some products are no longer available: {products}. Your designer will replace them.',
+    // vi: Đã hết lượt yêu cầu thay đổi. Hãy liên hệ nhân viên phụ trách.
+    QUOTATION_CHANGE_LIMIT_REACHED: 'No change requests left. Contact your staff.',
+    // vi: Hãy tải file các phòng của bạn.
+    DOWNLOAD_USE_ROOM_FILE: "Download your rooms' file instead",
+    // vi: Lead vẫn giữ bản nháp của nhà thiết kế trước cho phòng này. Hãy nhờ Lead gộp hoặc bỏ bản nháp đó trước.
+    ROOM_DRAFT_HELD_BY_LEAD: "The Lead still has the previous designer's draft for this room. Ask the Lead to merge or discard it first.",
     REVISION_LIMIT_REACHED: 'No major revisions are left in this stage.',
     REVISION_LIMIT_REACHED_COUNT: 'No major revisions are left in this stage ({used}/{limit}). Use Minor instead.',
     INVALID_ADDRESSED_COMMENTS: 'Some ticked comments can no longer be marked as addressed.',

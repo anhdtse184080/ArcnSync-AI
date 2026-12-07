@@ -12,6 +12,7 @@ import { budgetStatusOf, COST_GROUPS, estimateWith, quotationApi, signedMoney, t
 import type { CostCategory, ProductOption, Quotation, QuotationFileFormat, QuotationItem, QuotationSummary } from './quotationApi';
 import { ConfirmDialog, OptionsDialog, RequestChangesDialog, ValidUntilDialog } from './QuotationDialogs';
 import { collapseKey, defaultCollapsed } from './bomView';
+import { changeRequestsLeft } from './changeRequests';
 
 type Dialog =
   | { kind: 'validUntil' } | { kind: 'send' } | { kind: 'accept' } | { kind: 'requestChanges' }
@@ -153,6 +154,8 @@ export function QuotationPage() {
   };
   const toggleGroup = (g: CostCategory) => setCollapsed(collapsed.includes(g) ? collapsed.filter((x) => x !== g) : [...collapsed, g]);
 
+  /** Change requests left on this project's quotations (null: the backend sent no counts). */
+  const changesLeft = changeRequestsLeft(q);
   // exactly one primary action per state
   const primary = draft ? <Button variant="primary" onClick={() => setDialog({ kind: 'send' })}>{t('quotation.send')}</Button>
     : homeowner && open ? <Button variant="primary" disabled={expired} title={expired ? t('quotation.expired', { date: formatDate(q.validUntil!) }) : undefined} onClick={() => setDialog({ kind: 'accept' })}>{t('quotation.accept')}</Button>
@@ -162,7 +165,18 @@ export function QuotationPage() {
       <Button onClick={() => download('csv')}><Download aria-hidden className="h-4 w-4" />{t('quotation.downloadCsv')}</Button>
       <Button onClick={() => download('pdf')}><Download aria-hidden className="h-4 w-4" />{t('quotation.downloadPdf')}</Button>
       {draft && <Button onClick={() => setDialog({ kind: 'validUntil' })}>{t('quotation.editValidUntil')}</Button>}
-      {homeowner && open && !expired && <Button onClick={() => setDialog({ kind: 'requestChanges' })}>{t('quotation.requestChanges')}</Button>}
+      {homeowner && open && !expired && (
+        // a disabled button shows no tooltip in some browsers: the wrapper carries it
+        <span className="inline-flex items-center gap-2" title={changesLeft === 0 ? t('quotation.noChangeRequestsLeft') : undefined}>
+          <Button disabled={changesLeft === 0} aria-describedby={changesLeft !== null ? 'quotation-changes-left' : undefined}
+            onClick={() => setDialog({ kind: 'requestChanges' })}>{t('quotation.requestChanges')}</Button>
+          {changesLeft !== null && (
+            <span id="quotation-changes-left" className={`text-xs tabular-nums ${changesLeft === 0 ? 'font-medium text-rose-700' : 'text-subtext'}`}>
+              {changesLeft === 0 ? t('quotation.noChangeRequestsLeft') : t('quotation.changeRequestsLeft', { n: changesLeft })}
+            </span>
+          )}
+        </span>
+      )}
       {/* back to the approved layout in the workspace; going back cancels this quotation (backend layout-reopening) */}
       {quoting && isLatest && q.status !== 'ACCEPTED' && approvedLayoutId && (
         <Button variant="ghost" onClick={() => navigate(`/projects/${projectId}/workspace?v=${encodeURIComponent(approvedLayoutId)}`)}>{t('quotation.editLayout')}</Button>

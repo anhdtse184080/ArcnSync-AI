@@ -3,9 +3,9 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { Logo, PasswordInput } from '@/components/common';
 import { acceptInvite } from '@/services/authService';
+import { isValidPassword, passwordMessage } from '@/lib/validation';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const MIN_PASSWORD_LENGTH = 8;
 
 type FieldErrors = { email?: string; otp?: string; password?: string; confirmPassword?: string; terms?: string };
 
@@ -70,7 +70,7 @@ export const AcceptInvitation: React.FC = () => {
     if (!otp.trim()) errors.otp = 'OTP code is required';
     else if (!/^\d{6}$/.test(otp.trim())) errors.otp = 'OTP code must be 6 digits';
     if (!password) errors.password = 'Password is required';
-    else if (password.length < MIN_PASSWORD_LENGTH) errors.password = `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
+    else if (!isValidPassword(password)) errors.password = passwordMessage();
     if (!confirmPassword) errors.confirmPassword = 'Please confirm your password';
     else if (password !== confirmPassword) errors.confirmPassword = 'Passwords do not match';
     if (!agreeTerms) errors.terms = 'Please agree to the terms of use';

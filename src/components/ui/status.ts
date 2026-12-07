@@ -29,7 +29,7 @@ const STATUS: Record<string, Record<string, Tone>> = {
   },
   version: { DRAFT: 'gray', SUBMITTED: 'yellow', REVISION_REQUESTED: 'blue', APPROVED: 'green', SUPERSEDED: 'struck' },
   comment: { OPEN: 'amber', ADDRESSED: 'blue', RESOLVED: 'green' },
-  choice: { CHOSEN: 'green', NOT_CHOSEN: 'amber', UNIDENTIFIED: 'gray' },
+  choice: { CHOSEN: 'green', NOT_CHOSEN: 'amber', UNIDENTIFIED: 'gray', DISCONTINUED: 'red' },
   stage: { CONCEPT: 'sky', LAYOUT_2D: 'blue', RENDER_3D: 'violet' },
   flag: { NEEDS_ME: 'amber' },
   projectRole: { LEAD: 'blue', MEMBER: 'gray' },
@@ -57,11 +57,19 @@ export const AVATAR_TONES = [
   'bg-amber-700 text-white', 'bg-rose-700 text-white', 'bg-cyan-700 text-white',
 ] as const;
 
-export function avatarTone(id: string) {
+/** The same colours as CSS values, for SVG (the room chips on the 2D plan); same order as AVATAR_TONES. */
+export const AVATAR_FILLS = ['var(--color-navy)', '#1d4ed8', '#047857', '#b45309', '#be123c', '#0e7490'] as const;
+
+const avatarIndex = (id: string) => {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return AVATAR_TONES[h % AVATAR_TONES.length];
+  return h % AVATAR_TONES.length;
+};
+export function avatarTone(id: string) {
+  return AVATAR_TONES[avatarIndex(id)];
 }
+/** Fill of the designer's avatar (avatarTone's colour), for SVG. */
+export const avatarFill = (id: string) => AVATAR_FILLS[avatarIndex(id)];
 
 export const initials = (name: string) => name.trim().split(/\s+/).map((w) => w[0]?.toUpperCase()).slice(0, 2).join('');
 

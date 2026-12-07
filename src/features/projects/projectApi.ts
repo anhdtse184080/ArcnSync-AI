@@ -1,6 +1,7 @@
 import { apiRequest } from '@/services/authService';
 import type { UserRole } from '@/types/role';
 import { errorText, t } from '@/i18n';
+import type { MovedDrafts } from './movedDrafts';
 
 export type ProjectStatus =
   | 'DRAFT' | 'CONTRACT_PENDING' | 'REQUIREMENT_ANALYSIS' | 'IN_DESIGN'
@@ -168,7 +169,11 @@ export interface ProjectListItem extends ProjectResponse {
 /** `details` of the 409 APARTMENT_HAS_ACTIVE_PROJECT error. */
 export interface ApartmentHasActiveProjectDetails { projectId: string; projectCode: string; status: ProjectStatus }
 
-export interface RoomAssignmentListResponse { items: RoomAssignment[] }
+export interface RoomAssignmentListResponse {
+  items: RoomAssignment[];
+  /** PUT only: Member drafts that moved with a room (to the new Member, or to the Lead on unassign / take over). */
+  movedDrafts?: MovedDrafts[];
+}
 export interface RoomAssignmentItem {
   roomId: string;
   /** user_id of the Lead or a Member; null = unassign. */

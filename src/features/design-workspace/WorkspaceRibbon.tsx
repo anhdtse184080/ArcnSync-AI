@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
-import { Armchair, ChevronDown, GitCompare, Hand, House, Lamp, Layers, MapPin, Moon, Rotate3d, Scan } from 'lucide-react';
+import { Armchair, ChevronDown, GitCompare, Hand, House, Lamp, Layers, MapPin, Moon, Rotate3d, Scan, Users } from 'lucide-react';
 import { StatusChip } from '@/components/ui';
 import { t } from '@/i18n';
 import { Dropdown, menuItem } from './WorkspaceBar';
@@ -37,6 +37,8 @@ interface Props {
   scene?: { night: boolean; ceiling: boolean; ceilingOff: boolean; onNight: () => void; onCeiling: () => void } | null;
   /** Comment mode (shortcut C): clicks on the drawing open a comment box. null = viewer can't comment. */
   comment: { on: boolean; toggle: () => void } | null;
+  /** "Show designers": who is in charge of each room, as chips on the 2D plan and a legend (2D only). null = hidden. */
+  designers?: { on: boolean; toggle: () => void } | null;
   /** Compare switch and version picker (2D); null when there is nothing to compare with. options: newest first. */
   compare: { on: boolean; toggle: () => void; selected: CompareOption; options: CompareOption[]; onPick: (id: string) => void } | null;
   exports: ExportAction[];
@@ -65,7 +67,7 @@ function Tool({ label, title, pressed, disabled, keys, onClick, children }: {
 const offIn = (label: string, why: string) => `${label} · ${why}`;
 
 /** The tools of the canvas, in one floating bar at its top centre: view, navigate, display, review, export. */
-export function WorkspaceRibbon({ plan, has3d, mode, onMode, nav, onNav, house, onViewAll, layers, scene, comment, compare, exports }: Props) {
+export function WorkspaceRibbon({ plan, has3d, mode, onMode, nav, onNav, house, onViewAll, layers, scene, comment, designers, compare, exports }: Props) {
   const in2d = mode === '2d';
   const only3d = t('ws.only3d');
   // the top floor is never offered: cutting above it draws everything
@@ -109,8 +111,12 @@ export function WorkspaceRibbon({ plan, has3d, mode, onMode, nav, onNav, house, 
         )}
       </Group>
     ),
-    display: (plan.layers || (has3d && scene)) && (
+    display: (plan.layers || (has3d && scene) || designers) && (
       <Group label={t('ws.ribbon.display')}>
+        {designers && (
+          <Tool label={t('ws.showDesigners')} title={in2d ? t('ws.showDesigners') : offIn(t('ws.showDesigners'), t('ws.only2d'))}
+            pressed={in2d && designers.on} disabled={!in2d} onClick={designers.toggle}><Users aria-hidden className={icon} /></Tool>
+        )}
         {plan.layers && <>
           <Tool label={t('ws.showFurniture')} pressed={layers.furniture} onClick={() => layers.onFurniture(!layers.furniture)}><Armchair aria-hidden className={icon} /></Tool>
           <Tool label={t('ws.showLights')} pressed={layers.lights && layers.furniture}

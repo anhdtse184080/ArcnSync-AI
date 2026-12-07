@@ -4,7 +4,8 @@ import { X } from 'lucide-react';
 import { ApiError } from '@/services/authService';
 import { getAdminUserById, updateAdminUser } from '../usersApi';
 import { isEmptyValue } from '../format';
-import { LANDLINE_REGEX, PHONE_REGEX, URL_REGEX } from '../validators';
+import { URL_REGEX } from '../validators';
+import { isValidPhone, phoneMessage } from '@/lib/validation';
 import type { AdminUserDetail, UpdateUserPayload } from '../types';
 
 interface FormValues {
@@ -70,15 +71,14 @@ function validate(v: FormValues, role: string): FieldErrors {
   const e: FieldErrors = {};
   if (!v.fullName.trim()) e.fullName = 'Full name is required';
   if (!v.phone.trim()) e.phone = 'Phone number is required';
-  else if (!PHONE_REGEX.test(v.phone.trim())) e.phone = 'Phone must start with 0 and have exactly 10 digits';
+  else if (!isValidPhone(v.phone)) e.phone = phoneMessage();
 
   if (role === 'DESIGNER') {
     const years = v.yearsOfExperience.trim();
     if (years && (!/^\d+$/.test(years) || Number(years) > 60)) e.yearsOfExperience = 'Enter a whole number between 0 and 60';
   }
   if (role === 'SUPPLIER') {
-    if (v.contactPhone.trim() && !LANDLINE_REGEX.test(v.contactPhone.trim()))
-      e.contactPhone = 'Contact phone must start with 0 and have 10-11 digits';
+    if (v.contactPhone.trim() && !isValidPhone(v.contactPhone)) e.contactPhone = phoneMessage();
     if (v.website.trim() && !URL_REGEX.test(v.website.trim())) e.website = 'Enter a valid URL starting with http:// or https://';
   }
   return e;

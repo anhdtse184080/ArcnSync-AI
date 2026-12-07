@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Button, EmptyState, ErrorState, Field, Input, Modal, Skeleton, Textarea } from '@/components/ui';
 import { errorText, formatMoney, t } from '@/i18n';
 import { Thumb } from '@/features/design-workspace/ItemPanel';
+import { isQuietOptionsError } from '@/features/design-workspace/logic';
 import { quotationApi, reasonWithTried, REASON_MAX, signedMoney, todayVn } from './quotationApi';
 import type { ProductOption, QuotationItem } from './quotationApi';
 
@@ -68,10 +69,12 @@ export function OptionsDialog({ item, elementId, picked, onPick, onClose }: {
 }) {
   const [options, setOptions] = useState<ProductOption[] | null>(null);
   const [error, setError] = useState('');
+  /** 422 PREVIOUS_MILESTONE_UNPAID: options open after the layout payment; a quiet line, not an error. */
+  const [locked, setLocked] = useState(false);
   const [reload, setReload] = useState(0);
   useEffect(() => {
     let alive = true;
-    quotationApi.options(elementId).then((o) => alive && setOptions(o), (e) => alive && setError(errorText(e)));
+    quotationApi.options(elementId).then((o) => alive && setOptions(o), (e) => { if (!alive) return; if (isQuietOptionsError(e)) setLocked(true); else setError(errorText(e)); });
     return () => { alive = false; };
   }, [elementId, reload]);
 
@@ -84,7 +87,8 @@ export function OptionsDialog({ item, elementId, picked, onPick, onClose }: {
         <Button onClick={onClose}>{t('common.close')}</Button>
       </>}>
       <p className="mb-3 text-[13px] text-slate-600">{t('quotation.tryHint')}</p>
-      {error ? <ErrorState message={error} onRetry={() => { setError(''); setOptions(null); setReload((n) => n + 1); }} />
+      {locked ? <p className="rounded-lg bg-muted px-3 py-2.5 text-[13px] text-ink-2">{t('ws.optionsLocked')}</p>
+        : error ? <ErrorState message={error} onRetry={() => { setError(''); setOptions(null); setReload((n) => n + 1); }} />
         : !options ? <div aria-busy="true" className="space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full" />)}</div>
         : options.filter((o) => o.id !== item.productId).length === 0 ? <EmptyState compact title={t('quotation.noOptions')} />
         : (

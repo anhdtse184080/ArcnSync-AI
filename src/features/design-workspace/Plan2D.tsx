@@ -7,6 +7,7 @@ import { floorSlabs, railingSegments, stairSteps, stairTreadLines, structurePoin
 import type { DiffKind } from './logic';
 import { clusterPins, fitInsideInsets, frame, MAX_ZOOM, STAGE_BG, wheelFactor, zoomLevel, zoomViewAt } from './view';
 import type { Insets, PinGroup, ViewBox } from './view';
+import { CHIP, chipWidth } from './roomDesigners';
 
 export type { ViewBox };
 /** Zoom buttons and shortcuts. k < 1 zooms in. */
@@ -48,8 +49,15 @@ interface Props {
   fitInsets?: Insets;
   /** false = static picture (thumbnails): no zoom, pan, clicks or pins. */
   interactive?: boolean;
+  /** "Show designers": a chip under each room's name (avatar letters + given name), only for rooms it fits in. */
+  roomChips?: RoomChip[];
+  /** Rooms of the designer picked in the legend, tinted in that designer's colour. */
+  highlightRooms?: { key: string; boundary: Pt[]; fill: string }[];
   ref?: Ref<Plan2DHandle>;
 }
+
+/** One room's designer chip; label = the room's label point (DXF metres), fill = avatarFill of the designer. */
+export interface RoomChip { key: string; label: Pt; initials: string; short: string; fill: string; name: string }
 
 const PAPER = '#ffffff';
 const INK = '#2b3445';
@@ -74,7 +82,7 @@ const LAYER_OF: Record<DesignElement['element_type'], keyof Layers> = {
 const ring = (l: Pt[]) => `M${l.map(([x, y]) => `${x},${-y}`).join('L')}Z`;
 const deg = (r: number) => (-r * 180) / Math.PI;
 
-export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [], onPinClick, onEmptyClick, highlight, focus, room, dimmed, ghosts, view: viewProp, onViewChange, interactive = true, fitInsets, ref }: Props) {
+export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [], onPinClick, onEmptyClick, highlight, focus, room, dimmed, ghosts, view: viewProp, onViewChange, interactive = true, fitInsets, roomChips, highlightRooms, ref }: Props) {
   const s = floor.scene_json;
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
@@ -248,6 +256,9 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
         {slabs.map((p, i) => <path key={`slab${i}`} fill={SLAB_FILL} d={ring(p)} className="pointer-events-none" />)}
         {s.walls.map((w, i) => <path key={`p${i}`} fill={PAPER} d={ring(w.outer)} />)}
         {room && <path d={ring(room)} fill={PRI} fillOpacity={0.08} stroke={PRI} strokeWidth={2} vectorEffect="non-scaling-stroke" className="pointer-events-none" />}
+        {highlightRooms?.map((h) => (
+          <path key={`hl-${h.key}`} d={ring(h.boundary)} style={{ fill: h.fill, stroke: h.fill }} fillOpacity={0.1} strokeWidth={2} strokeDasharray="6 3" vectorEffect="non-scaling-stroke" className="pointer-events-none" />
+        ))}
         {s.walls.map((w, i) => (
           <path key={i} fillRule="evenodd" fill={INK} d={ring(w.outer) + w.holes.map(ring).join('')} />
         ))}
@@ -287,6 +298,18 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
             {r.name}
           </text>
         ))}
+        {interactive && roomChips?.map((c) => {
+          const w = chipWidth(c.short), h = CHIP.height, cy = h / 2;
+          return (
+            // just under the room's name; decorative here, the tree and the legend name the designer for screen readers
+            <g key={`chip-${c.key}`} transform={`translate(${c.label[0] - w / 2} ${-c.label[1] + 0.08})`} className="pointer-events-none" aria-hidden data-room-chip={c.name}>
+              <rect width={w} height={h} rx={h / 2} fill={PAPER} stroke="#cbd5e1" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+              <circle cx={CHIP.pad + CHIP.circle / 2} cy={cy} r={CHIP.circle / 2} style={{ fill: c.fill }} />
+              <text x={CHIP.pad + CHIP.circle / 2} y={cy} fontSize={CHIP.circle * 0.42} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700}>{c.initials}</text>
+              <text x={CHIP.pad + CHIP.circle + CHIP.gap} y={cy} fontSize={CHIP.font} dominantBaseline="central" fill={INK} fontWeight={600}>{c.short}</text>
+            </g>
+          );
+        })}
         {interactive && clusterPins(pins, unit * 3).map((g) => (g.pins.length === 1 ? pin(g.pins[0]) : (
           // dark dot, so a count is not read as a pin number
           <g key={g.pins[0].id} transform={`translate(${g.x} ${-g.y})`} className="cursor-pointer" data-pin-cluster={g.pins.length}

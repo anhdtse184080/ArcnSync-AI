@@ -85,6 +85,8 @@ const product = (p: Raw, id: string): Product => ({
   id, name: p.name, sku: p.sku, block_code: p.blockCode, supplier_name: p.supplier?.companyName ?? '',
   unit_price: p.unitPriceSnapshot ?? p.price, thumbnail_url: p.thumbnailUrl, model_3d_url: p.model3dUrl,
   width_mm: p.widthMm, depth_mm: p.depthMm, height_mm: p.heightMm, specifications: p.specifications,
+  // selection.available = false: the product is INACTIVE or its supplier is not active (Discontinued chip)
+  ...(p.available === false ? { unavailable: true } : {}),
 });
 
 const element = (e: Raw): DesignElement => ({

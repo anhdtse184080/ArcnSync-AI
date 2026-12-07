@@ -34,7 +34,7 @@ test('validateContactForm: requires fullName, valid email, and message', () => {
   assert.equal(errors.message, 'messageRequired');
 });
 
-test('validateContactForm: enforces max lengths and Vietnam/international phone pattern', () => {
+test('validateContactForm: enforces max lengths and the Vietnamese mobile pattern', () => {
   const errors = validateContactForm({
     ...INITIAL_CONTACT_FORM,
     fullName: 'a'.repeat(CONTACT_FULL_NAME_MAX + 1),

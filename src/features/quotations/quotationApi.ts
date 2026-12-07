@@ -61,6 +61,10 @@ export interface QuotationSummary {
 
 export interface Quotation extends QuotationSummary {
   projectId: string;
+  /** Quotations of this project that reached CHANGES_REQUESTED (detail only). */
+  changeRequestsUsed?: number;
+  /** contracts.max_revisions_per_stage; at the limit POST revision-requests → 422 QUOTATION_CHANGE_LIMIT_REACHED. */
+  changeRequestLimit?: number;
   costBreakdown: Record<CostGroup, string>;
   budget: QuotationBudget;
   items: QuotationItem[];

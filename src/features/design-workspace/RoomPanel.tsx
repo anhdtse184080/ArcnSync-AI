@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Avatar, Button, StatusChip } from '@/components/ui';
-import { elementName, elementSubline, formatVnd, isUnknownItem } from './logic';
+import { elementName, elementSubline, formatVnd, isDiscontinuedItem, isUnknownItem } from './logic';
 import { groupItems, itemPrice, roomSize, sumMoney } from './rooms';
 import type { RoomInfo } from './rooms';
 import type { DesignElement, Role } from './types';
@@ -47,11 +47,13 @@ export function RoomPanel({ room, floorName, items, selectedId, onSelect, priced
 
   /** Price, or the chip saying why there is none. */
   const tail = (e: DesignElement, price: string | null) => (isUnknownItem(e) ? <StatusChip kind="choice" value="UNIDENTIFIED" size="sm" />
+    : isDiscontinuedItem(e) ? <StatusChip kind="choice" value="DISCONTINUED" size="sm" />
     : priced && (price || e.product ? <span className="shrink-0 text-xs tabular-nums text-ink">{price ? formatVnd(price) : '—'}</span>
       : <StatusChip kind="choice" value="NOT_CHOSEN" size="sm" />));
   const itemRow = (e: DesignElement, nested = false) => {
     const on = e.id === selectedId;
-    const sub = e.product?.unavailable ? t('drafts.noLongerAvailable') : elementSubline(e, role);
+    // a discontinued product: the Discontinued chip on the right says so
+    const sub = elementSubline(e, role);
     return (
       <li key={e.id}>
         <button type="button" onClick={() => onSelect(e)} aria-pressed={on} className={`${rowCls(on)} ${nested ? 'pl-7' : ''}`}>
@@ -61,7 +63,7 @@ export function RoomPanel({ room, floorName, items, selectedId, onSelect, priced
               <span className="truncate">{elementName(e, role)}</span>
               {aiTagged?.(e.id) && <span title={t('aiCombo.fromAi')} className="shrink-0 rounded bg-brand-soft px-1 text-[10px] font-semibold leading-4 text-brand">{t('aiCombo.aiTag')}</span>}
             </span>
-            {sub && <span className={`block truncate text-xs ${e.product?.unavailable ? 'font-medium text-rose-700' : 'text-subtext'}`}>{sub}</span>}
+            {sub && <span className="block truncate text-xs text-subtext">{sub}</span>}
           </span>
           {tail(e, itemPrice(e))}
         </button>

@@ -3,7 +3,8 @@ import type { FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { ApiError } from '@/services/authService';
 import { createAdminUser } from '../usersApi';
-import { EMAIL_REGEX, LANDLINE_REGEX, PHONE_REGEX, URL_REGEX } from '../validators';
+import { EMAIL_REGEX, URL_REGEX } from '../validators';
+import { isValidPhone, phoneMessage } from '@/lib/validation';
 import type { CreatableRole, CreateUserPayload, CreateUserResponse } from '../types';
 
 
@@ -73,7 +74,7 @@ function validate(v: FormValues): FieldErrors {
   if (!v.email.trim()) e.email = 'Email is required';
   else if (!EMAIL_REGEX.test(v.email.trim())) e.email = 'Enter a valid email address (e.g. name@example.com)';
   if (!v.phone.trim()) e.phone = 'Phone number is required';
-  else if (!PHONE_REGEX.test(v.phone.trim())) e.phone = 'Phone must start with 0 and have exactly 10 digits';
+  else if (!isValidPhone(v.phone)) e.phone = phoneMessage();
 
   if (v.role === 'DESIGNER') {
     for (const [key, msg] of DESIGNER_REQUIRED) if (!v[key].trim()) e[key] = msg;
@@ -85,7 +86,7 @@ function validate(v: FormValues): FieldErrors {
   if (v.role === 'SUPPLIER') {
     for (const [key, msg] of SUPPLIER_REQUIRED) if (!v[key].trim()) e[key] = msg;
     if (!v.contactPhone.trim()) e.contactPhone = 'Contact phone is required';
-    else if (!LANDLINE_REGEX.test(v.contactPhone.trim())) e.contactPhone = 'Contact phone must start with 0 and have 10-11 digits';
+    else if (!isValidPhone(v.contactPhone)) e.contactPhone = phoneMessage();
     if (v.website.trim() && !URL_REGEX.test(v.website.trim())) e.website = 'Enter a valid URL starting with http:// or https://';
   }
   return e;
@@ -292,7 +293,7 @@ export const InviteUserModal: React.FC<InviteUserModalProps> = ({ open, onClose,
                 {field('companyName', 'Company name')}
                 {field('taxCode', 'Tax code', { placeholder: '0312345678' })}
                 {field('contactName', 'Contact name')}
-                {field('contactPhone', 'Contact phone', { type: 'tel', inputMode: 'tel', placeholder: '0281234567' })}
+                {field('contactPhone', 'Contact phone', { type: 'tel', inputMode: 'tel', placeholder: '0901234567' })}
                 {field('website', 'Website', { required: false, placeholder: 'https://example.vn' })}
                 {field('partnerSince', 'Partner since', { type: 'date', required: false })}
               </div>

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approveBlockers, can, commentsDocked, dropPatch, hintStorageKey, leftTabsFor, ribbonGroupsFor, elementName, elementSubline, firstOwnRoom, fitLightModel, nextUnchosen, sameCategoryIds, ignoredByRoom, latestVersion, lightHeightMm, newUploadRow, pickCompareTarget, revisionMode, roundsTone, selectionProgress, stepHint, uploadFloorRefs, uploadFloors, uploadRowErrors, versionLabel } from './logic.ts';
+import { errorText } from '../../i18n/index.ts';
+import { approveBlockers, can, commentsDocked, isDiscontinuedItem, isNotChosenItem, isQuietOptionsError, itemChoice, markDiscontinued, unavailableProducts, dropPatch, hintStorageKey, leftTabsFor, ribbonGroupsFor, elementName, elementSubline, firstOwnRoom, fitLightModel, nextUnchosen, sameCategoryIds, ignoredByRoom, latestVersion, lightHeightMm, newUploadRow, pickCompareTarget, revisionMode, roundsTone, selectionProgress, stepHint, uploadFloorRefs, uploadFloors, uploadRowErrors, versionLabel } from './logic.ts';
 import type { CanCtx, UploadRow } from './logic.ts';
 import type { DesignElement } from './types.ts';
 
@@ -308,4 +309,54 @@ test('a step hint is dismissed per project and per step', () => {
   assert.equal(hintStorageKey('p1', 'ws.hint.ownerLayout'), 'ws.hint.p1.ws.hint.ownerLayout');
   assert.notEqual(hintStorageKey('p1', 'ws.hint.ownerLayout'), hintStorageKey('p2', 'ws.hint.ownerLayout'));
   assert.notEqual(hintStorageKey('p1', 'ws.hint.ownerLayout'), hintStorageKey('p1', 'ws.hint.ownerProducts'));
+});
+
+test('discontinued product: counts as not chosen in progress and in "next unchosen"', () => {
+  const gone = { ...pick('2', true), product: { id: 'p-2', unavailable: true } as never };
+  const els = [pick('1', true), gone, pick('3', true)];
+  assert.deepEqual(selectionProgress(els, () => true), { done: 2, total: 3 });
+  assert.equal(nextUnchosen(els, null, () => true)?.id, '2');
+});
+
+test('isNotChosenItem / itemChoice: a discontinued product is Not chosen, with its own chip', () => {
+  const el = (product: unknown, choice: DesignElement['choice'] = 'CHOSEN') =>
+    ({ id: 'e', category: { id: 'c', code: 'C', name: 'Chair' }, product, choice }) as unknown as DesignElement;
+  assert.equal(isNotChosenItem(el({ id: 'p' })), false);
+  assert.equal(isNotChosenItem(el({ id: 'p', unavailable: true })), true);
+  assert.equal(isNotChosenItem(el(null, 'NOT_CHOSEN')), true);
+  assert.equal(isDiscontinuedItem(el({ id: 'p', unavailable: true })), true);
+  assert.equal(itemChoice(el({ id: 'p', unavailable: true })), 'DISCONTINUED');
+  assert.equal(itemChoice(el({ id: 'p' })), 'CHOSEN');
+  assert.equal(itemChoice(el(null, 'NOT_CHOSEN')), 'NOT_CHOSEN');
+  assert.equal(itemChoice({ ...el(null), category: null }), 'UNIDENTIFIED');
+});
+
+test('unavailableProducts reads 422 PRODUCTS_UNAVAILABLE; markDiscontinued flags those items only', () => {
+  const err = { code: 'PRODUCTS_UNAVAILABLE', status: 422, details: { elements: [{ elementId: 'e2', productId: 'p2', productName: 'Sofa Oslo' }] } };
+  assert.deepEqual(unavailableProducts(err), [{ elementId: 'e2', productId: 'p2', productName: 'Sofa Oslo' }]);
+  assert.deepEqual(unavailableProducts({ code: 'PRODUCTS_NOT_CHOSEN', details: {} }), []);
+  assert.deepEqual(unavailableProducts(null), []);
+  assert.equal(errorText(err), 'Some products are no longer available: Sofa Oslo. Your designer will replace them.');
+
+  const els = [{ id: 'e1', product: { id: 'p1' } }, { id: 'e2', product: { id: 'p2' } }, { id: 'e3', product: null }] as Pick<DesignElement, 'id' | 'product'>[];
+  const marked = markDiscontinued(els, ['e2', 'e3']);
+  assert.equal(marked[0], els[0]);
+  assert.equal(marked[1].product?.unavailable, true);
+  assert.equal(marked[2].product, null);
+  assert.equal(markDiscontinued(els, []), els);
+  assert.equal(markDiscontinued(els, ['gone']), els);
+});
+
+test('product options before the layout payment: PREVIOUS_MILESTONE_UNPAID is quiet, other errors are not', () => {
+  assert.equal(isQuietOptionsError({ code: 'PREVIOUS_MILESTONE_UNPAID', status: 422 }), true);
+  assert.equal(isQuietOptionsError({ code: 'PROJECT_NOT_FOUND', status: 404 }), false);
+  assert.equal(isQuietOptionsError(null), false);
+});
+
+test('whole DXF download: Lead and Admin only; a Member uses the room file (403 USE_ROOM_FILE)', () => {
+  assert.equal(can('download', ctx({ role: 'designer', projectRole: 'LEAD' })).ok, true);
+  assert.equal(can('download', ctx({ role: 'admin' })).ok, true);
+  assert.equal(can('download', ctx({ role: 'designer', projectRole: 'MEMBER', assignedRoomIds: ['r1'] })).ok, false);
+  assert.equal(can('download', ctx({ role: 'homeowner' })).ok, false);
+  assert.equal(errorText({ code: 'DOWNLOAD_FORBIDDEN', status: 403, details: { reason: 'USE_ROOM_FILE' } }), "Download your rooms' file instead");
 });

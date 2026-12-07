@@ -6,7 +6,7 @@ import { ModelViewerDialog } from '@/components/viewer';
 import { errorText, t } from '@/i18n';
 import { fetchBlobUrl } from '@/services/authService';
 import { designApi } from './designApi';
-import { elementCategory, elementName, formatVnd, isNotChosenItem, isUnknownItem, productSize } from './logic';
+import { elementCategory, elementName, formatVnd, isDiscontinuedItem, isNotChosenItem, isQuietOptionsError, isUnknownItem, itemChoice, productSize } from './logic';
 import type { DesignElement, Product, ProductOption, Role } from './types';
 
 /** Model of one product for this item, through the project-scoped route (the homeowner may use it). */
@@ -51,6 +51,8 @@ interface Props {
   onNextUnchosen?: () => void;
   /** The item has an unsaved change: put it back as saved. */
   onRevert?: () => void;
+  /** Homeowner before the layout installment is paid: this line replaces the alternatives (no product-options call). */
+  optionsLocked?: string;
 }
 
 /** Product image behind auth: fetched as a blob URL. */
@@ -68,10 +70,12 @@ export function Thumb({ path, className = 'h-10 w-10' }: { path: string | null; 
 
 const ALT_SHOWN = 6;
 
-export function ItemPanel({ role, element: e, elements, editable, onSelect, onChange, onBrowse, canComment, leadTools, note, noteAvatar, onTakeOver, change, onSuggest, onNextUnchosen, onRevert }: Props) {
+export function ItemPanel({ role, element: e, elements, editable, onSelect, onChange, onBrowse, canComment, leadTools, note, noteAvatar, onTakeOver, change, onSuggest, onNextUnchosen, onRevert, optionsLocked }: Props) {
   const designer = role === 'designer';
   const [options, setOptions] = useState<ProductOption[] | null>(null);
   const [error, setError] = useState('');
+  /** The backend answered 422 PREVIOUS_MILESTONE_UNPAID: shown like optionsLocked, not as an error. */
+  const [unpaid, setUnpaid] = useState(false);
   const [reload, setReload] = useState(0);
   const [viewer, setViewer] = useState<ViewerState | null>(null);
   const unknown = elements.filter(isUnknownItem);
@@ -80,9 +84,15 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
 
   useEffect(() => {
     let alive = true;
-    if (elementId) designApi.listProductOptions(elementId).then((o) => alive && setOptions(o), (err) => alive && setError(errorText(err)));
-    return () => { alive = false; setOptions(null); setError(''); setViewer(null); };
-  }, [elementId, reload]);
+    if (elementId && !optionsLocked) {
+      designApi.listProductOptions(elementId).then((o) => alive && setOptions(o), (err) => {
+        if (!alive) return;
+        if (isQuietOptionsError(err)) setUnpaid(true); else setError(errorText(err));
+      });
+    }
+    return () => { alive = false; setOptions(null); setError(''); setUnpaid(false); setViewer(null); };
+  }, [elementId, reload, optionsLocked]);
+  const lockedLine = optionsLocked || (unpaid ? t('ws.optionsLocked') : '');
 
   if (!e) {
     return (
@@ -95,7 +105,8 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
     );
   }
 
-  const choice = isUnknownItem(e) ? 'UNIDENTIFIED' : e.product ? 'CHOSEN' : 'NOT_CHOSEN';
+  const choice = itemChoice(e);
+  const discontinued = isDiscontinuedItem(e);
   const mountM = e.overrides?.mountHeight ?? (e.product?.specifications?.mountHeight as number | undefined);
   const alts = (options ?? []).filter((p) => p.id !== e.product?.id);
   const size = e.product ? productSize(e.product) : null;
@@ -127,7 +138,7 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
           <Thumb path={e.product.thumbnail_url} className="h-20 w-20" />
           <div className="min-w-0 flex-1 text-[13px]">
             <p className="font-semibold leading-snug text-ink">{e.product.name}</p>
-            {e.product.unavailable && <p className="mt-0.5 text-xs font-medium text-rose-700">{t('drafts.noLongerAvailable')}</p>}
+            {discontinued && <p className="mt-0.5 text-xs font-medium text-rose-700">{t(designer ? 'ws.discontinuedHelp' : 'drafts.noLongerAvailable')}</p>}
             <p className="mt-0.5 truncate text-subtext">{e.product.supplier_name}</p>
             {size && <p className="mt-0.5 tabular-nums text-subtext">{size}</p>}
             <p className="mt-1 font-semibold tabular-nums text-ink">{e.product.unit_price ? formatVnd(e.product.unit_price) : '—'}</p>
@@ -135,6 +146,10 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
         </div>
       ) : !isUnknownItem(e) && (
         <p className="rounded-lg bg-accent-soft px-3 py-2.5 text-[13px] text-accent-text">{t('ws.noProductYet', { name: elementName(e, role) })}</p>
+      )}
+
+      {discontinued && editable && onBrowse && (
+        <Button size="sm" variant="primary" className="-mt-2 w-full" onClick={onBrowse}>{t('ws.chooseAnother')}</Button>
       )}
 
       {onRevert && (
@@ -176,9 +191,10 @@ export function ItemPanel({ role, element: e, elements, editable, onSelect, onCh
         <section>
           <div className="mb-2 flex items-baseline justify-between gap-2">
             <h4 className="text-[13px] font-semibold text-ink">{t('ws.alternatives')}</h4>
-            {onBrowse && <button type="button" onClick={onBrowse} className="rounded text-xs font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-brand">{t('ws.browseCatalog')}</button>}
+            {onBrowse && !lockedLine && <button type="button" onClick={onBrowse} className="rounded text-xs font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-brand">{t('ws.browseCatalog')}</button>}
           </div>
-          {error ? <ErrorState message={error} onRetry={() => setReload((n) => n + 1)} /> : !options ? (
+          {lockedLine ? <p className="rounded-lg bg-muted px-3 py-2.5 text-[13px] text-ink-2">{lockedLine}</p>
+            : error ? <ErrorState message={error} onRetry={() => setReload((n) => n + 1)} /> : !options ? (
             <div className="grid grid-cols-2 gap-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-40 w-full" />)}</div>
           ) : !alts.length ? <EmptyState compact title={t('ws.noAlternatives')} /> : (
             <ul className="grid grid-cols-2 gap-2">

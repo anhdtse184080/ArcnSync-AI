@@ -8,9 +8,11 @@ import { getProjectContract } from '@/features/projects/services/contractsApi';
 import type { PaymentMilestoneResponse } from '@/features/projects/services/contractsApi';
 import { milestoneClear } from '@/features/quotations/handoverRules';
 import { projectApi } from '@/features/projects/projectApi';
+import type { RoomAssignmentItem } from '@/features/projects/projectApi';
+import { movedDraftsMessages } from '@/features/projects/movedDrafts';
 import { useProjectConcepts } from '@/features/concepts/useProjectConcepts';
 import { designApi } from './designApi';
-import { approveBlockers, awaitingNotice, commentsDocked, hideHint, hintStorageKey, isHintHidden, elementCategory, leftTabsFor, ribbonGroupsFor, dropPatch, firstOwnRoom, nextUnchosen, selectionProgress, stepHint, can, CLEAR_CANVAS, discardErrorText, draftAddressedNotes, revisionMode, commentPlaceholder, commentThreads, compareCandidates, newUploadRow, pickCompareTarget, resolveProjectRole, isOffTeam, ignoredByRoom, uploadFloors, uploadRowErrors, elementName, formatTime, latestVersion, targetInVersion, versionLabel, versionNames, isNotChosenItem, isUnknownItem, pinPoint, pinsToShow, isAutoApproved, paymentState, payUrl, reviewDue, sameCategoryIds, stageMilestone } from './logic';
+import { approveBlockers, awaitingNotice, commentsDocked, hideHint, hintStorageKey, isHintHidden, elementCategory, leftTabsFor, ribbonGroupsFor, dropPatch, firstOwnRoom, nextUnchosen, selectionProgress, stepHint, can, CLEAR_CANVAS, discardErrorText, draftAddressedNotes, revisionMode, commentPlaceholder, commentThreads, compareCandidates, newUploadRow, pickCompareTarget, resolveProjectRole, isOffTeam, ignoredByRoom, uploadFloors, uploadRowErrors, elementName, formatTime, latestVersion, targetInVersion, versionLabel, versionNames, isNotChosenItem, isQuietOptionsError, isUnknownItem, markDiscontinued, unavailableProducts, pinPoint, pinsToShow, isAutoApproved, paymentState, payUrl, reviewDue, sameCategoryIds, stageMilestone } from './logic';
 import type { Action, CanvasUi, CommentThread, LeftTab, UploadRow } from './logic';
 import { NotOnTeam } from '@/features/projects/NotOnTeam';
 import { CommentPanel, ProposalChip } from './CommentPanel';
@@ -50,6 +52,9 @@ import { PopBadge, Segment, StepHintChip, VersionBadge } from './wsUi';
 import { applyLayout, draftChangeCount, draftsSummaryText, draftPatches, droppedItemNames, foldOwnDrafts, isAddedItem, layoutLines, layoutTarget, localChangesInRoom, skippedRoomNames, mergePatches, mergeSummary, olderVersionDraftSource, previewHighlight, signedVnd, withPatches } from './roomDrafts';
 import type { ChangeLine, MemberDraftRow, Patches } from './roomDrafts';
 import { boxOf, elementRoom, floorRooms, roomAt } from './rooms';
+import { chipFits, roomDesigners, shortName } from './roomDesigners';
+import type { RoomChip } from './Plan2D';
+import { avatarFill, initials } from '@/components/ui/status';
 import type { RoomInfo } from './rooms';
 import type { AcceptedLayoutChange, Comment, CommentTarget, DesignElement, DesignVersion, Floor, IgnoredLayoutChange, LayoutMerge, Project, ProductOption, RevisionLimit, RevisionType, Role, RoomDraft, UploadIgnoredChange, VersionSummary, VersionType } from './types';
 
@@ -443,6 +448,12 @@ export function WorkspacePage() {
   const [assignAfterSave, setAssignAfterSave] = useState<{ roomId: string; roomName: string; designerId: string; designerName: string } | null>(null);
   const [stamp, setStamp] = useState('');
   const [draft, setDraft] = useState<Patches>({});
+  /** Items whose product the backend said is no longer sold (422 PRODUCTS_UNAVAILABLE on approve), for this version. */
+  const [discontinuedIds, setDiscontinuedIds] = useState<string[]>([]);
+  /** "Show designers" (2D): room chips and the legend. On by default for the homeowner, off for the team. */
+  const [showDesigners, setShowDesigners] = useState(viewer.role === 'homeowner');
+  /** Designer picked in the legend: their rooms are tinted in the plan and the tree. */
+  const [legendDesigner, setLegendDesigner] = useState<string | null>(null);
   const projectRole = project ? resolveProjectRole(project, viewer.id) : null;
   const isMember = projectRole === 'MEMBER';
   const work = useRoomWork({ viewerId: viewer.id, projectRole, version, local: draft });
@@ -544,7 +555,7 @@ export function WorkspacePage() {
         const opened = v.floors.find((x) => x.id === pendingFloor.current)?.id;
         pendingFloor.current = null;
         setFloorId((f) => opened ?? (v.floors.some((x) => x.id === f) ? f : [...v.floors].sort((a, b) => a.level - b.level)[0]?.id ?? ''));
-        setCanvas(CLEAR_CANVAS); setDraft({}); resetForVersion(); setMergeCompare(false); setRoomKey(null); setView2d(null); setCutAbove(null);
+        setCanvas(CLEAR_CANVAS); setDraft({}); setDiscontinuedIds([]); setLegendDesigner(null); resetForVersion(); setMergeCompare(false); setRoomKey(null); setView2d(null); setCutAbove(null);
         setProposal(null); setAppliedProposals([]); setAiSources({}); setAiHover([]);
         setAiPicks([]); setAiStart(null); setAiPreview(null);
       }
@@ -581,7 +592,7 @@ export function WorkspacePage() {
   // the viewer's unsaved changes, a Member's saved drafts, or the draft the Lead is previewing
   // ...plus the layout changes of a Member's own drafts, or of the draft the Lead is previewing (uploaded DXF)
   const layoutDrafts = useMemo(() => (isMember ? work.drafts : work.previewDraft ? [work.previewDraft] : []), [isMember, work.drafts, work.previewDraft]);
-  const layoutView = useMemo(() => applyLayout(withPatches(version?.elements ?? [], work.patches), layoutDrafts), [version, work.patches, layoutDrafts]);
+  const layoutView = useMemo(() => applyLayout(withPatches(markDiscontinued(version?.elements ?? [], discontinuedIds), work.patches), layoutDrafts), [version, discontinuedIds, work.patches, layoutDrafts]);
   const elements = layoutView.elements;
   const floorEls = useMemo(() => elements.filter((e) => e.floor_id === floorId), [elements, floorId]);
   const floor = version?.floors.find((f) => f.id === floorId);
@@ -745,6 +756,27 @@ export function WorkspacePage() {
   const dimmed = memberBar ? rooms.flatMap((r) => (r.boundary && !(r.room_id && work.assignedRoomIds.includes(r.room_id)) ? [r.boundary] : [])) : [];
   const team = [...(project.designer ? [{ id: project.designer.id, name: project.designer.fullName }] : []), ...(project.members ?? []).map((m) => ({ id: m.designerId, name: m.fullName }))];
   const avatars = avatarLabels(team);
+  /** Designer of each room of this floor: an unassigned room, or one of a removed member, belongs to the Lead. */
+  const lead = project.designer ? { id: project.designer.id, name: project.designer.fullName } : null;
+  const roomTeam = roomDesigners(rooms, work.assignments, lead, team);
+  const designerOf = (roomId: string | null | undefined) => (roomId ? roomTeam.byRoom.get(roomId) ?? null : null);
+  const designersOn = showDesigners && tab === '2d' && roomTeam.byRoom.size > 0;
+  const legendRow = designersOn ? roomTeam.legend.find((r) => r.designer.id === legendDesigner) ?? null : null;
+  const roomChips: RoomChip[] | undefined = designersOn ? rooms.flatMap((r) => {
+    const d = designerOf(r.room_id);
+    if (!d) return [];
+    const short = shortName(d.name);
+    // a room too small for the chip keeps only its name
+    return chipFits(r, short) ? [{ key: r.key, label: r.label, initials: avatars[d.id] ?? initials(d.name), short, fill: avatarFill(d.id), name: d.name }] : [];
+  }) : undefined;
+  const highlightRooms = legendRow
+    ? rooms.flatMap((r) => (r.boundary && r.room_id && legendRow.roomIds.includes(r.room_id) ? [{ key: r.key, boundary: r.boundary, fill: avatarFill(legendRow.designer.id) }] : []))
+    : undefined;
+  /** Homeowner pinning a comment inside a room: "Goes to {designer}" under the box (display only, no routing change). */
+  const quickRoomKey = viewer.role !== 'homeowner' || !quick ? null
+    : quick.target.kind === 'element' ? elementRoom(rooms, quick.target.element)
+    : quick.target.kind === 'point' ? roomAt(rooms, quick.target) : null;
+  const quickDesigner = quickRoomKey ? designerOf(rooms.find((r) => r.key === quickRoomKey)?.room_id) : null;
   const droppedNames = isMember ? droppedItemNames([...work.drafts, ...work.latestDrafts], version?.elements ?? []) : [];
   const newestRender = latestVersion(versions.filter((v) => v.version_type === 'RENDER_3D'));
   const baseElements = version?.elements ?? [];
@@ -763,6 +795,8 @@ export function WorkspacePage() {
   /** Products: a new version needs the LAYOUT_2D installment paid (backend 422 PREVIOUS_MILESTONE_UNPAID). Not in the contract or cancelled: no block. */
   const awaitingLayoutPayment = version?.version_type === 'RENDER_3D' && !milestoneClear(stageMilestone(milestones, 'LAYOUT_2D')?.status);
   const saveBlockedReason = awaitingLayoutPayment ? milestoneUnpaidText('LAYOUT_2D') : undefined;
+  /** Homeowner before the layout installment is paid: no product alternatives or catalog (backend 422 PREVIOUS_MILESTONE_UNPAID). */
+  const optionsLocked = viewer.role === 'homeowner' && awaitingLayoutPayment;
   /** Comments marked addressed in the drafts this Save merges: the backend marks them itself, so read-only in the dialog. */
   const draftNotes = reviewing ? draftAddressedNotes([...work.readyDrafts, ...work.ownDrafts.filter((d) => draftChangeCount(d) > 0)], openThreads.map((x) => x.root)) : [];
   /** Who has the room of that name, for "in Bedroom 2, assigned to An". A room given to nobody stays with the Lead. */
@@ -939,6 +973,7 @@ export function WorkspacePage() {
     if (!el || !pp) return;
     let option: ProductOption | undefined;
     try { option = (await designApi.listProductOptions(el.id)).find((o) => o.id === pp.id); } catch (e) {
+      if (isQuietOptionsError(e)) { setNotice(t('ws.optionsLocked')); return; }
       setDialog({ kind: 'notice', title: t('workspace.errorTitle'), body: errorText(e) });
       return;
     }
@@ -957,7 +992,12 @@ export function WorkspacePage() {
       && draft[x.element.id]?.product?.id !== pp.id && allow('editItem', x.element.room_id).ok;
   };
   const approve = (layout: boolean) => run(async () => {
-    await designApi.approve(version!.id);
+    try { await designApi.approve(version!.id); } catch (e) {
+      // 422 PRODUCTS_UNAVAILABLE: mark those items Discontinued; run() shows the list of products
+      const gone = unavailableProducts(e).map((x) => x.elementId);
+      if (gone.length) setDiscontinuedIds((ids) => [...new Set([...ids, ...gone])]);
+      throw e;
+    }
     setApprovedStage(layout ? 'LAYOUT_2D' : 'RENDER_3D');
     if (layout) {
       const render = await designApi.listVersions(projectId, 'RENDER_3D');
@@ -1008,7 +1048,7 @@ export function WorkspacePage() {
       setDialog(null);
       if (assignAfterSave) {
         // the version is saved either way: a failed assignment must not hide it
-        try { await projectApi.updateRoomAssignments(project.id, [{ roomId: assignAfterSave.roomId, designerId: assignAfterSave.designerId }]); } catch (err) { setDialog({ kind: 'notice', title: t('workspace.errorTitle'), body: errorText(err) }); }
+        try { await assignAndReport([{ roomId: assignAfterSave.roomId, designerId: assignAfterSave.designerId }]); } catch (err) { setDialog({ kind: 'notice', title: t('workspace.errorTitle'), body: errorText(err) }); }
       }
       goVersionNow(v.id);
     } catch (e) {
@@ -1135,8 +1175,14 @@ export function WorkspacePage() {
     if (ok) clearRoomLocal(r.roomId);
     return ok;
   };
+  /** PUT room-assignments, then a toast per designer who received drafts (`movedDrafts`): "Moved 1 draft to An". */
+  const assignAndReport = async (items: RoomAssignmentItem[]) => {
+    const res = await projectApi.updateRoomAssignments(project.id, items);
+    for (const m of movedDraftsMessages(res.movedDrafts, (id) => team.find((x) => x.id === id)?.name, project.designer?.id)) toast.success(m);
+    return res;
+  };
   const assignRoom = (roomId: string, designerId: string | null) => {
-    const go = () => { run(() => projectApi.updateRoomAssignments(project.id, [{ roomId, designerId }])); };
+    const go = () => { run(() => assignAndReport([{ roomId, designerId }])); };
     if (designerId === viewer.id && canTakeOver(roomId)) { takeOverRoom(roomId); return; }
     const unsaved = localChangesInRoom(baseElements, roomId, draft);
     if (designerId && designerId !== viewer.id && unsaved) {
@@ -1144,9 +1190,13 @@ export function WorkspacePage() {
       setDialog({ kind: 'assignUnsaved', roomId, roomName, designerId, designerName: team.find((x) => x.id === designerId)?.name ?? '', n: unsaved });
       return;
     }
-    // Given to another designer, the backend deletes the room's draft; Unassigned moves it to the Lead.
-    if (work.drafts.some((d) => d.room_id === roomId && draftChangeCount(d) > 0)) {
-      setDialog({ kind: 'confirm', title: t('team.reassignTitle'), body: t(designerId ? 'team.reassignBody' : 'team.unassignBody'), label: t('team.reassign'), run: go });
+    // The Member's drafts of the room move with it: to the new designer, or to the Lead when unassigned.
+    const held = work.drafts.find((d) => d.room_id === roomId && d.designer_id !== designerId && draftChangeCount(d) > 0);
+    if (held) {
+      const toLead = !designerId || designerId === project.designer?.id;
+      const body = toLead ? t('team.unassignBody', { name: held.designer_name })
+        : t('team.reassignBody', { name: held.designer_name, to: team.find((x) => x.id === designerId)?.name ?? '' });
+      setDialog({ kind: 'confirm', title: t('team.reassignTitle'), body, label: t('team.reassign'), run: go });
     }
     else go();
   };
@@ -1160,7 +1210,7 @@ export function WorkspacePage() {
     if (!owner) return;
     setDialog({
       kind: 'confirm', title: t('team.takeOver'), body: t('team.takeOverBody', { name: owner.designerName }), label: t('team.takeOver'),
-      run: () => { run(() => projectApi.updateRoomAssignments(project.id, [{ roomId, designerId: viewer.id }])); },
+      run: () => { run(() => assignAndReport([{ roomId, designerId: viewer.id }])); },
     });
   };
   const discardLeadWork = () => {
@@ -1300,9 +1350,10 @@ export function WorkspacePage() {
     <Button size="sm" variant="primary" onClick={() => setDialog({ kind: 'memberUpload' })}><Upload aria-hidden className="h-4 w-4" />{t('drafts.uploadDxf')}</Button>
   ) : approveButton;
 
-  // A Member edits only their rooms: Export gives the same room file as the upload dialog, else the floor's DXF.
+  // A Member edits only their rooms: Export always gives the room file (GET room-file), never the whole DXF (backend 403
+  // USE_ROOM_FILE). The Lead and Admin get the floor's DXF.
   // Both are of the version and floor on screen, never the latest.
-  const downloadDxf: ExportAction | null = !floor || !version ? null : memberUploads ? {
+  const downloadDxf: ExportAction | null = !floor || !version ? null : isMember ? {
     key: 'room-dxf', label: t('drafts.downloadDxf'), icon: <FileDown aria-hidden className="h-4 w-4" />,
     run: () => downloadRoomFloor(version, floor.id),
   } : allow('download').ok ? {
@@ -1525,9 +1576,12 @@ export function WorkspacePage() {
                   mineIds={isMember ? work.assignedRoomIds : undefined} roomChosen={roomChosen}
                   onCollapse={soloRail && !narrow ? () => setLeftCollapsed(true) : undefined}
                   roomMeta={viewer.role === 'designer' ? (r) => (!r.has_name && !r.room_id ? <span className="block truncate text-[11px] font-normal text-subtext">{t('team.unnamed')}</span> : null) : undefined}
-                  roomAction={viewer.role === 'designer' ? (r) => (r.room_id ? <>{aiRoomButton(r.room_id, r.name)}{ownerMenu(r.room_id, r.name)}</> : null) : undefined} />
+                  roomAction={viewer.role === 'designer' ? (r) => (r.room_id ? <>{aiRoomButton(r.room_id, r.name)}{ownerMenu(r.room_id, r.name)}</> : null)
+                    // homeowner: who is in charge of the room (full name in the tooltip)
+                    : viewer.role === 'homeowner' ? (r) => { const d = designerOf(r.room_id); return d ? <Avatar id={d.id} name={d.name} label={avatars[d.id]} /> : null; } : undefined}
+                  highlightIds={legendRow?.roomIds} />
               ) : <p className="p-4 text-sm text-subtext">{t('workspace.noVersions')}</p>,
-              library: <LibraryPanel item={libraryItem} onBrowse={selElement?.category ? () => setCatalogOpen(true) : null} />,
+              library: <LibraryPanel item={libraryItem} onBrowse={selElement?.category && !optionsLocked ? () => setCatalogOpen(true) : null} />,
               // kept mounted while hidden: the opened suggestion and the history survive a tab switch
               ai: aiTab && version && (
                 <AiComboPanel key={version.id} projectId={project.id} versionId={version.id} canCreate={aiCreate}
@@ -1580,6 +1634,7 @@ export function WorkspacePage() {
                       onNight: () => setScene3d((s) => ({ ...s, lights: !s.lights })), onCeiling: () => setScene3d((s) => ({ ...s, ceiling: !s.ceiling })),
                     } : null}
                     comment={canComment && !compareOn && !mergeCompareOn ? { on: commenting, toggle: toggleCommentMode } : null}
+                    designers={roomTeam.byRoom.size > 0 ? { on: showDesigners, toggle: () => { setShowDesigners((v) => !v); setLegendDesigner(null); } } : null}
                     compare={compareTarget && !mergeCompare ? {
                       on: compareOn, selected: compareOption(compareTarget), options: compareOptions.map(compareOption),
                       toggle: () => (compareOn ? stopCompare() : startCompare(compareTarget.id)), onPick: startCompare,
@@ -1689,7 +1744,7 @@ export function WorkspacePage() {
                   <Plan2D ref={planRef} floor={floor} elements={floorEls} layers={layers} selectedId={selEl} onSelect={clickElement} pins={pins}
                     onPinClick={(id) => { patchCanvas({ selComment: id }); showComments(); }} focus={focus}
                     room={room?.boundary} dimmed={dimmed} highlight={{ ...previewHighlight(work.previewDraft), ...layoutView.highlight, ...aiHighlight }} ghosts={layoutView.ghosts} fitInsets={fitInsets} view={view2d} onViewChange={setView2d}
-                    onEmptyClick={commenting ? clickSpot : undefined} />
+                    onEmptyClick={commenting ? clickSpot : undefined} roomChips={roomChips} highlightRooms={highlightRooms} />
                 )}
               </div>
 
@@ -1715,6 +1770,7 @@ export function WorkspacePage() {
                         </button>
                       } />
                   )}
+                  note={quickDesigner && <><Avatar id={quickDesigner.id} name={quickDesigner.name} label={avatars[quickDesigner.id]} /><span className="min-w-0 truncate">{t('comments.goesTo', { name: quickDesigner.name })}</span></>}
                   onCancel={() => { patchCanvas({ quick: null }); setProposal(null); }}
                   onSend={async (content) => { const ok = await postComment(quick.target, content); if (ok) patchCanvas({ quick: null }); return ok; }} />
               )}
@@ -1731,7 +1787,25 @@ export function WorkspacePage() {
               )}
               {/* bottom row: the step hint (left) opposite the zoom controls; its height is kept clear by the 2D fit */}
               <div ref={bottomRef} className="pointer-events-none absolute inset-x-4 bottom-4 flex items-end justify-between gap-3">
-                <div className="min-w-0 flex-1">{hintChip}</div>
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+                  {designersOn && (
+                    // the designers of the rooms on this floor; a name tints their rooms in the plan and the tree
+                    <div role="group" aria-label={t('ws.designersLegend')} className="pointer-events-auto max-w-[280px] rounded-xl border border-line bg-surface/95 p-1 shadow-card">
+                      {roomTeam.legend.map((r) => {
+                        const on = r.designer.id === legendDesigner;
+                        return (
+                          <button key={r.designer.id} type="button" aria-pressed={on} onClick={() => setLegendDesigner(on ? null : r.designer.id)}
+                            className={`flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-xs focus-visible:outline-2 focus-visible:outline-brand ${on ? 'bg-brand-soft font-semibold text-brand' : 'text-ink-2 hover:bg-muted'}`}>
+                            <Avatar id={r.designer.id} name={r.designer.name} label={avatars[r.designer.id]} />
+                            <span className="min-w-0 truncate">{r.designer.name}</span>
+                            <span className="shrink-0 tabular-nums text-subtext">· {t('ws.designerRooms', { n: r.count })}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {hintChip}
+                </div>
                 <ZoomControls onZoomIn={() => zoomCanvas(ZOOM_IN)} onZoomOut={() => zoomCanvas(ZOOM_OUT)} onFit={fitCanvas} />
               </div>
             </>
@@ -1755,7 +1829,8 @@ export function WorkspacePage() {
               room={floor && (roomSummary && !room ? (
                 <RoomList rooms={rooms} onPick={pickRoom} />
               ) : (
-                <RoomPanel summaryOnly={roomSummary} room={room} floorName={floor.name} items={roomItems} selectedId={selEl} onSelect={clickElement} priced={isRender} role={viewer.role} aiTagged={isAiLinked} changedIds={changedIds} owner={roomOwner ? { id: roomOwner.designerId, name: roomOwner.designerName, label: avatars[roomOwner.designerId] }
+                <RoomPanel summaryOnly={roomSummary} room={room} floorName={floor.name} items={roomItems} selectedId={selEl} onSelect={clickElement} priced={isRender} role={viewer.role} aiTagged={isAiLinked} changedIds={changedIds} owner={viewer.role === 'homeowner' ? (() => { const d = designerOf(room?.room_id); return d ? { id: d.id, name: d.name, label: avatars[d.id] } : null; })()
+                    : roomOwner ? { id: roomOwner.designerId, name: roomOwner.designerName, label: avatars[roomOwner.designerId] }
                     : roomSummary && room && project.designer ? { id: project.designer.id, name: project.designer.fullName, label: avatars[project.designer.id] } : null}
                   ownerAction={room?.room_id && allow('assignRooms').ok ? ownerMenu(room.room_id, room.name, 'link') : undefined}
                   onTakeOver={room && canTakeOver(room.room_id) ? () => takeOverRoom(room.room_id!) : undefined} />
@@ -1763,7 +1838,8 @@ export function WorkspacePage() {
               item={
                 <ItemPanel role={viewer.role} element={selElement} elements={elements} editable={editable} onSelect={clickElement}
                   onChange={(patch) => { patchSelected(patch); if (patch.product) pickProduct(patch.product); }}
-                  onBrowse={selElement?.category ? () => setCatalogOpen(true) : undefined}
+                  onBrowse={selElement?.category && !optionsLocked ? () => setCatalogOpen(true) : undefined}
+                  optionsLocked={optionsLocked ? t('ws.optionsLocked') : undefined}
                   canComment={canComment} leadTools={leadEditing && !previewing} note={itemNote}
                   noteAvatar={itemOwner ? <Avatar id={itemOwner.designerId} name={itemOwner.designerName} label={avatars[itemOwner.designerId]} /> : undefined}
                   onTakeOver={selElement && canTakeOver(selElement.room_id) ? () => takeOverRoom(selElement.room_id!) : undefined}
@@ -1894,7 +1970,7 @@ export function WorkspacePage() {
           <Button variant="danger" disabled={busy} onClick={async () => {
             const { roomId, designerId } = dialog;
             setDialog(null);
-            if (await run(() => projectApi.updateRoomAssignments(project.id, [{ roomId, designerId }]))) clearRoomLocal(roomId);
+            if (await run(() => assignAndReport([{ roomId, designerId }]))) clearRoomLocal(roomId);
           }}>{t('team.discardAndAssign')}</Button>
           <Button variant="primary" autoFocus onClick={() => { const { roomId, roomName, designerId, designerName } = dialog; openSave('', { roomId, roomName, designerId, designerName }); }}>{t('team.saveAndAssign')}</Button>
         </>}>
