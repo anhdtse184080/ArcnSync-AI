@@ -17,7 +17,6 @@ import { PlanThumb } from './PlanThumb';
 import { getCurrentUser } from '@/services/authService';
 import { QuotationSummaryCard } from '@/features/quotations/QuotationSummaryCard';
 import { HandoverCard } from '@/features/quotations/HandoverCard';
-import { ReviewCard } from '@/features/reviews/ReviewCard';
 import { SiteSurveyCard } from '@/features/site-surveys/SiteSurveyCard';
 import { designLabel, isClosed, knownVersion, needsAction, needsCheck, nextFor, useLatestVersions } from './projectView';
 
@@ -200,7 +199,6 @@ export function HomeownerProjectView({ project, onProjectChanged }: { project: P
           )}
         </div>
         <div className="space-y-5">
-          <ReviewCard projectId={project.id} completed={project.status === 'COMPLETED'} homeowner />
           <PeopleCard project={project} />
           <BudgetCard project={project} />
         </div>

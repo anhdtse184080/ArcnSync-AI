@@ -14,7 +14,6 @@ import { DesignTeamCard } from './DesignTeamCard';
 import { NotOnTeam } from './NotOnTeam';
 import { HomeownerProjectView } from './HomeownerProjectView';
 import { RoomAssignmentsTab } from './RoomAssignmentsTab';
-import { ReviewCard } from '@/features/reviews/ReviewCard';
 import { HandoverCard } from '@/features/quotations/HandoverCard';
 import { nextFor, useLatestVersions } from './projectView';
 import { ConceptCard } from '@/features/concepts/ConceptCard';
@@ -316,11 +315,6 @@ export function ProjectDetail() {
         />
       )}
 
-      {project.status === 'COMPLETED' && (
-        <div className="mt-5 lg:w-1/2 lg:pr-2.5">
-          <ReviewCard projectId={project.id} completed homeowner={false} />
-        </div>
-      )}
     </AppShell>
   );
 }

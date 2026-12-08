@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Download, FolderKanban, RefreshCw, Users, Wallet, AlertTriangle } from 'lucide-react';
 import { AppShell, Button, Card, DetailList, EmptyState, ErrorState, PageHeader, Skeleton, StatCard, StatusChip, roleLabel } from '@/components/ui';
 import { errorText, formatDateTime, formatMoney, formatNumber, t } from '@/i18n';
-import { Stars } from '@/features/reviews/ReviewCard';
 import { dashboardApi } from './dashboardApi';
 import type { BackendRole, DashboardStats } from './dashboardApi';
 
@@ -72,15 +71,6 @@ export function AdminDashboard() {
               { label: t('adminDashboard.contracts'), value: <span className="tabular-nums">{t('adminDashboard.contractsValue', { n: s.revenue.activeContracts, amount: formatMoney(s.revenue.activeContractValue) })}</span> },
             ]} />
           ) : <Skeleton className="h-40 w-full" />}
-        </Card>
-        <Card title={t('adminDashboard.reviewsTitle')} actions={<Link to="/reviews" className="text-[13px] font-medium text-brand hover:underline">{t('adminDashboard.viewAll')}</Link>}>
-          {s ? (s.reviews.count ? (
-            <div>
-              <p className="flex items-center gap-2 text-3xl font-bold tabular-nums text-ink">{s.reviews.averageOverall}<Stars value={Number(s.reviews.averageOverall)} size="h-5 w-5" /></p>
-              <p className="mt-1 text-sm text-slate-600">{t('reviews.count', { n: s.reviews.count })}</p>
-              {s.reviews.recommendPercent && <p className="mt-1 text-sm text-slate-600">{t('reviews.recommendShare', { p: s.reviews.recommendPercent })}</p>}
-            </div>
-          ) : <EmptyState compact title={t('reviews.empty')} />) : <Skeleton className="h-40 w-full" />}
         </Card>
         <Card title={t('adminDashboard.inquiriesTitle')} description={s ? t('adminDashboard.inquiriesHint', { n: s.inquiries.last30Days }) : undefined}
           actions={<Link to="/staff/inquiries" className="text-[13px] font-medium text-brand hover:underline">{t('adminDashboard.viewAll')}</Link>}>
@@ -218,8 +208,6 @@ function exportCsv(s: DashboardStats) {
     ['Quotations awaiting homeowner', s.quotations.awaitingCustomer], ['Quotations approved', s.quotations.approved],
     ['Quotations with changes requested', s.quotations.rejected], ['Approved quotation value (VND)', s.quotations.approvedValue],
     ['Approval rate (%)', s.quotations.approvalRatePercent ?? ''],
-    [],
-    ['Reviews', s.reviews.count], ['Average rating', s.reviews.averageOverall ?? ''], ['Would recommend (%)', s.reviews.recommendPercent ?? ''],
     [],
     ...INQUIRY_STATES.map((k) => [`Inquiries: ${k}`, s.inquiries.byStatus[k]]), ['Inquiries, 30 days', s.inquiries.last30Days],
   ];

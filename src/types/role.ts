@@ -37,7 +37,6 @@ export const ROLE_CONFIG: Record<UserRole, { defaultPath: string; badge: string;
       { label: t('nav.customers'), path: '/customers' },
       { label: t('nav.paymentHistory'), path: '/payments/history' },
       { label: t('nav.inquiries'), path: '/staff/inquiries' },
-      { label: t('nav.reviews'), path: '/reviews' },
       { label: t('nav.messages'), path: '/messages' },
       { label: t('nav.profileSettings'), path: '/settings' },
     ],
@@ -48,7 +47,6 @@ export const ROLE_CONFIG: Record<UserRole, { defaultPath: string; badge: string;
     navItems: [
       { label: t('nav.assignedProjects'), path: '/designer/projects' },
       { label: t('nav.catalog'), path: '/designer-catalog' },
-      { label: t('nav.reviews'), path: '/reviews' },
       { label: t('nav.messages'), path: '/messages' },
       { label: t('nav.profileSettings'), path: '/settings' },
     ],
@@ -87,7 +85,6 @@ export const ROLE_CONFIG: Record<UserRole, { defaultPath: string; badge: string;
       { label: 'Payments & Feedback', path: 'group:admin-activity', children: [
         { label: t('nav.paymentHistory'), path: '/payments/history' },
         { label: t('nav.inquiries'), path: '/staff/inquiries' },
-        { label: t('nav.reviews'), path: '/reviews' },
       ] },
       { label: t('nav.profileSettings'), path: '/settings' },
     ],

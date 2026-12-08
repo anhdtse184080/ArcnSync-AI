@@ -163,8 +163,13 @@ export function QuotationPage() {
     : null;
   const secondary = (
     <>
-      <Button onClick={() => download('csv')}><Download aria-hidden className="h-4 w-4" />{t('quotation.downloadCsv')}</Button>
-      <Button onClick={() => download('pdf')}><Download aria-hidden className="h-4 w-4" />{t('quotation.downloadPdf')}</Button>
+      {/* the homeowner reads the quotation here; the file unlocks after the final payment (project COMPLETED) */}
+      {(!homeowner || project.status === 'COMPLETED') && (
+        <>
+          <Button onClick={() => download('csv')}><Download aria-hidden className="h-4 w-4" />{t('quotation.downloadCsv')}</Button>
+          <Button onClick={() => download('pdf')}><Download aria-hidden className="h-4 w-4" />{t('quotation.downloadPdf')}</Button>
+        </>
+      )}
       {draft && <Button onClick={() => setDialog({ kind: 'validUntil' })}>{t('quotation.editValidUntil')}</Button>}
       {homeowner && open && !expired && (
         // a disabled button shows no tooltip in some browsers: the wrapper carries it

@@ -36,7 +36,6 @@ import { StaffProjectNew } from '@/features/projects/StaffProjectNew';
 import { AdminCategories } from '@/features/admin/AdminCategories';
 import { AdminDashboard } from '@/features/admin/AdminDashboard';
 import { QuotationPage } from '@/features/quotations/QuotationPage';
-import { ReviewsPage } from '@/features/reviews/ReviewsPage';
 import { InquiriesPage } from '@/features/inquiries/InquiriesPage';
 import { ContactPage } from '@/features/inquiries/ContactPage';
 import { ProjectAiAssistant } from '@/features/ai/ProjectAiAssistant';
@@ -128,7 +127,6 @@ function App() {
             <Route path="/staff/inquiries" element={<InquiriesPage />} />
           </Route>
           <Route element={<ProtectedRoute allowedRoles={['staff', 'admin', 'designer']} />}>
-            <Route path="/reviews" element={<ReviewsPage />} />
           </Route>
           <Route element={<ProtectedRoute allowedRoles={['staff']} />}>
             <Route path="/staff-apartments" element={<ApartmentManagement />} />

@@ -106,7 +106,7 @@ export function AdminCategories() {
     { key: 'name', header: t('categories.col.name'), sort: (c) => c.name.toLowerCase(), cell: (c) => <span className="font-medium text-ink">{c.name}</span> },
     { key: 'parent', header: t('categories.col.parent'), cell: (c) => <span className="text-slate-600">{parentName(c.parentId) ?? t('common.none')}</span> },
     { key: 'cost', header: t('categories.col.cost'), sort: (c) => c.costCategory ?? '~', cell: (c) => <span className="text-slate-600">{c.costCategory ? t(`categories.costGroup.${c.costCategory}`) : t('common.none')}</span> },
-    { key: 'model', header: t('categories.col.model'), hideOnMobile: true, cell: (c) => <span className="text-xs text-slate-500">{c.hasDefaultModel ? (c.defaultModelUrl ?? 'Model available') : t('common.none')}</span> },
+    { key: 'model', header: t('categories.col.model'), hideOnMobile: true, cell: (c) => c.hasDefaultModel ? <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">3D model uploaded</span> : <span className="text-xs text-slate-500">{t('common.none')}</span> },
     { key: 'status', header: t('categories.col.status'), sort: (c) => (c.isActive ? 0 : 1), cell: (c) => <StatusChip tone={c.isActive ? 'green' : 'gray'} label={t(c.isActive ? 'categories.active' : 'categories.hidden')} /> },
   ];
 
@@ -162,7 +162,7 @@ export function AdminCategories() {
                 set({ modelFile: message ? null : file });
               }} />
                 {modelFileError && <p role="alert" className="text-xs text-rose-700">{modelFileError}</p>}
-                <p className="text-xs text-slate-500">{form.hasDefaultModel ? `A model is attached${form.defaultModelUrl ? `: ${form.defaultModelUrl}` : ''}.` : 'No model attached.'}</p>
+                <p className="text-xs text-slate-500">{form.hasDefaultModel ? 'A 3D model is attached.' : 'No model attached.'}</p>
                 {form.id && form.hasDefaultModel && <div className="flex gap-2">{form.defaultModelUrl?.startsWith('/product-categories/') && <Button size="sm" disabled={busy} onClick={downloadModel}>Download model</Button>}<Button size="sm" disabled={busy} onClick={removeModel}>Remove model</Button></div>}
               </div>}
             </Field>
