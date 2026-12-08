@@ -747,11 +747,11 @@ export interface RibbonPlan {
   compare: boolean;
 }
 /**
- * Which ribbon groups a role sees. The homeowner gets viewing, navigating, day/night and ceiling, and comment pins;
- * no layer switches, Compare or exports. Inside a group each control still follows its own can() check.
+ * Which ribbon groups a role sees. The homeowner gets viewing, navigating, the furniture / lights switches, day/night and
+ * ceiling, comment pins and the Compare switch (so a compare opened from the version menu can be turned off); no exports. Inside a group each control still follows its own can() check.
  */
 export function ribbonGroupsFor(role: Role): RibbonPlan {
-  if (role === 'homeowner') return { groups: ['view', 'navigate', 'display', 'review'], layers: false, compare: false };
+  if (role === 'homeowner') return { groups: ['view', 'navigate', 'display', 'review'], layers: true, compare: true };
   return { groups: ['view', 'navigate', 'display', 'review', 'export'], layers: true, compare: true };
 }
 

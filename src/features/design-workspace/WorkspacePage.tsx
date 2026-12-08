@@ -1716,13 +1716,13 @@ export function WorkspacePage() {
             <>
               <div className="ws-drawing absolute inset-0">
                 {mergeCompareOn && summary ? (
-                  <ComparePanel planRef={planRef} role={viewer.role} names={labels} fromId={version.id} toId={version.id} floorId={floorId} layers={layers} view={view2d} onViewChange={setView2d}
+                  <ComparePanel planRef={planRef} role={viewer.role} names={labels} fromId={version.id} toId={version.id} floorId={floorId} layers={layers} view={view2d} onViewChange={setView2d} topInset={Math.max(12, fitInsets.top - 4)}
                     merge={{
                       base: version, elements: applyLayout(withPatches(baseElements, mergePatches(draftPatches(work.readyDrafts), work.leadWork)), work.readyDrafts, { dropRemoved: true }).elements, lines: summary.lines, selectedId: selEl,
                       onPick: (id) => { if (isAddedItem(id)) return; patchCanvas({ selEl: id, selComment: null }); setRightTab('item'); setPanelTab('details'); setDrawer('right'); },
                     }} />
                 ) : compareOn && compareTarget ? (
-                  <ComparePanel planRef={planRef} role={viewer.role} names={labels} fromId={compareTarget.id} toId={version.id} floorId={floorId} layers={layers} view={view2d} onViewChange={setView2d} />
+                  <ComparePanel planRef={planRef} role={viewer.role} names={labels} fromId={compareTarget.id} toId={version.id} floorId={floorId} layers={layers} view={view2d} onViewChange={setView2d} topInset={Math.max(12, fitInsets.top - 4)} />
                 ) : tab === '3d' ? (
                   <LazyScene3D ref={sceneRef} floors={version.floors} elements={showFurniture ? hideLights(aiPreview ? withPatches(elements, aiPreview.patches) : elements, showLights) : NO_ELEMENTS}
                     floorId={floorId} selectedId={selEl} highlightIds={aiMarks} onPick={clickElement}

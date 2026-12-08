@@ -273,8 +273,8 @@ test('rounds chip tone: neutral with two or more left, amber on the last, rose w
   assert.equal(roundsTone(0), 'rose');
 });
 
-test('ribbon: the homeowner gets view, navigate, day/night and comment pins; no layers, compare or export', () => {
-  assert.deepEqual(ribbonGroupsFor('homeowner'), { groups: ['view', 'navigate', 'display', 'review'], layers: false, compare: false });
+test('ribbon: the homeowner gets view, navigate, layers, day/night, comment pins and Compare; no export', () => {
+  assert.deepEqual(ribbonGroupsFor('homeowner'), { groups: ['view', 'navigate', 'display', 'review'], layers: true, compare: true });
   for (const role of ['designer', 'staff', 'admin'] as const) {
     assert.deepEqual(ribbonGroupsFor(role), { groups: ['view', 'navigate', 'display', 'review', 'export'], layers: true, compare: true });
   }
