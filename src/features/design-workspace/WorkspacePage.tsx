@@ -1901,6 +1901,7 @@ export function WorkspacePage() {
         <CatalogDrawer element={{ ...selElement, category: selElement.category }} editable={editable}
           onPick={(p) => { patchSelected({ product: p, choice: 'CHOSEN' }); pickProduct(p); }}
           sameCount={sameItems.length}
+          preferStyle={project.preferredStyle ?? null}
           onPickAll={(p) => {
             patchMany(sameItems, { product: p, choice: 'CHOSEN' });
             toast.success(t('ws.pickedForAll', { product: p.name, count: sameItems.length }));

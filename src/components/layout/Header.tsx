@@ -112,8 +112,8 @@ export function UserMenus({ role, showBadge = true }: { role: UserRole; showBadg
         {accountOpen && (
           <div className="absolute right-0 top-11 z-[80] w-56 rounded-card border border-line bg-surface py-2 shadow-float">
             <div className="border-b border-line px-4 py-2.5">
-              <p className="text-sm font-bold text-ink">{currentUser?.name ?? config.badge}</p>
-              <p className="mt-0.5 text-xs text-slate-500">{currentUser?.email ?? `${config.badge} Account`}</p>
+              <p className="break-words text-sm font-bold text-ink">{currentUser?.name ?? config.badge}</p>
+              <p className="mt-0.5 break-all text-xs text-slate-500" title={currentUser?.email}>{currentUser?.email ?? `${config.badge} Account`}</p>
             </div>
             <div className="border-t border-line pt-1">
               <button

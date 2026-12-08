@@ -134,7 +134,7 @@ export const catalogService = {
   removeCategoryModel(id: string) {
     return apiRequest<void>(`/admin/product-categories/${encodeURIComponent(id)}/model-3d`, { method: 'DELETE' });
   },
-  listProducts(params: { q?: string; categoryId?: string; styleId?: string; supplierId?: string; minPrice?: string; maxPrice?: string; stockStatus?: StockStatus; status?: ProductStatus; page?: number; limit?: number } = {}) {
+  listProducts(params: { q?: string; categoryId?: string; styleId?: string; preferStyleId?: string; supplierId?: string; minPrice?: string; maxPrice?: string; stockStatus?: StockStatus; status?: ProductStatus; page?: number; limit?: number } = {}) {
     return apiRequest<CatalogPage<CatalogProduct>>(`/products${queryString({ page: 1, limit: 100, ...params })}`);
   },
   getProduct(id: string) {

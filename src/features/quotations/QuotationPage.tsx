@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronDown, ChevronRight, Download, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, MessageSquareText, PencilRuler, Sparkles } from 'lucide-react';
 import { AppShell, Banner, Button, Card, DetailList, EmptyState, ErrorState, PageHeader, Skeleton, StatusChip } from '@/components/ui';
 import { errorText, formatDate, formatMoney, t } from '@/i18n';
 import { getCurrentUser } from '@/services/authService';
@@ -173,19 +173,24 @@ export function QuotationPage() {
       {draft && <Button onClick={() => setDialog({ kind: 'validUntil' })}>{t('quotation.editValidUntil')}</Button>}
       {homeowner && open && !expired && (
         // a disabled button shows no tooltip in some browsers: the wrapper carries it
-        <span className="inline-flex items-center gap-2" title={changesLeft === 0 ? t('quotation.noChangeRequestsLeft') : undefined}>
+        <span className="inline-flex" title={changesLeft === 0 ? t('quotation.noChangeRequestsLeft') : changesLeft !== null ? t('quotation.changeRequestsLeft', { n: changesLeft }) : undefined}>
           <Button disabled={changesLeft === 0} aria-describedby={changesLeft !== null ? 'quotation-changes-left' : undefined}
-            onClick={() => setDialog({ kind: 'requestChanges' })}>{t('quotation.requestChanges')}</Button>
-          {changesLeft !== null && (
-            <span id="quotation-changes-left" className={`text-xs tabular-nums ${changesLeft === 0 ? 'font-medium text-rose-700' : 'text-subtext'}`}>
-              {changesLeft === 0 ? t('quotation.noChangeRequestsLeft') : t('quotation.changeRequestsLeft', { n: changesLeft })}
-            </span>
-          )}
+            onClick={() => setDialog({ kind: 'requestChanges' })}>
+            <MessageSquareText aria-hidden className="h-4 w-4" />{t('quotation.requestChanges')}
+            {changesLeft !== null && (
+              <span id="quotation-changes-left" aria-label={changesLeft === 0 ? t('quotation.noChangeRequestsLeft') : t('quotation.changeRequestsLeft', { n: changesLeft })}
+                className={`ml-0.5 rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${changesLeft === 0 ? 'bg-rose-50 text-rose-700' : 'bg-muted text-subtext'}`}>
+                {changesLeft}
+              </span>
+            )}
+          </Button>
         </span>
       )}
       {/* back to the approved layout in the workspace; going back cancels this quotation (backend layout-reopening) */}
       {quoting && isLatest && q.status !== 'ACCEPTED' && approvedLayoutId && (
-        <Button variant="ghost" onClick={() => navigate(`/projects/${projectId}/workspace?v=${encodeURIComponent(approvedLayoutId)}`)}>{t('quotation.editLayout')}</Button>
+        <Button onClick={() => navigate(`/projects/${projectId}/workspace?v=${encodeURIComponent(approvedLayoutId)}`)}>
+          <PencilRuler aria-hidden className="h-4 w-4" />{t('quotation.editLayout')}
+        </Button>
       )}
     </>
   );

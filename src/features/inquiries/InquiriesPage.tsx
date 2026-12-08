@@ -40,7 +40,7 @@ export function InquiriesPage() {
   const total = counts ? INQUIRY_STATUSES.reduce((n, s) => n + counts[s], 0) : 0;
   const filtered = filter !== 'ALL' || !!topic || !!query || mine;
   const columns: Column<Inquiry>[] = [
-    { key: 'from', header: t('inquiries.col.from'), cell: (i) => <><p className="font-medium text-ink">{i.fullName}</p><p className="text-xs text-slate-500">{i.email}</p></>, sort: (i) => i.fullName },
+    { key: 'from', header: t('inquiries.col.from'), cell: (i) => <><p className="font-medium text-ink">{i.fullName}</p><p className="break-all text-xs text-slate-500">{i.email}</p></>, sort: (i) => i.fullName },
     { key: 'topic', header: t('inquiries.col.topic'), cell: (i) => t(`inquiries.topic.${i.topic}`), sort: (i) => i.topic },
     { key: 'message', header: t('inquiries.col.message'), cell: (i) => <p className="line-clamp-2 max-w-md text-slate-700">{i.message}</p>, hideOnMobile: true },
     { key: 'status', header: t('inquiries.col.status'), cell: (i) => <StatusChip kind="inquiry" value={i.status} size="sm" /> },
@@ -112,7 +112,7 @@ function InquiryDialog({ inquiry: i, onClose, onChanged }: { inquiry: Inquiry; o
           <StatusChip kind="inquiry" value={i.status} />
         </div>
         <DetailList items={[
-          { label: t('inquiries.contact'), value: <>{i.email}{i.phone && <span className="block text-slate-600">{i.phone}</span>}</> },
+          { label: t('inquiries.contact'), value: <><span className="break-all">{i.email}</span>{i.phone && <span className="block text-slate-600">{i.phone}</span>}</> },
           { label: t('inquiries.col.topic'), value: t(`inquiries.topic.${i.topic}`) },
           ...(i.propertyType ? [{ label: t('inquiries.propertyType'), value: t(`projectDetail.propertyType.${i.propertyType}`) }] : []),
           { label: t('inquiries.col.assignee'), value: i.assignee?.fullName ?? t('inquiries.unassigned') },

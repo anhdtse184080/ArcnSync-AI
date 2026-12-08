@@ -41,6 +41,8 @@ export function HandoverCard({ project, role, projectRole, className = '', onCha
   /** undefined = loading, null = no accepted quotation yet (no handover). */
   const [handover, setHandover] = useState<Handover | null | undefined>(undefined);
   const [floors, setFloors] = useState<{ id: string; name: string }[]>([]);
+  /** The accepted quotation, for its PDF / CSV in the package. */
+  const [acceptedQuote, setAcceptedQuote] = useState<{ id: string; revisionNo: number } | null>(null);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -53,6 +55,7 @@ export function HandoverCard({ project, role, projectRole, className = '', onCha
     setError('');
     try {
       const accepted = (await quotationApi.list(project.id)).find((q) => q.status === 'ACCEPTED');
+      setAcceptedQuote(accepted ? { id: accepted.id, revisionNo: accepted.revisionNo } : null);
       setHandover(accepted ? await handoverApi.get(accepted.designVersionId) : null);
     } catch (e) { setError(errorText(e)); }
   }, [project.id]);
@@ -267,6 +270,23 @@ export function HandoverCard({ project, role, projectRole, className = '', onCha
                 <li key={f.id}>
                   <Button size="sm" onClick={() => void download(() => handoverApi.downloadDxf(h.designVersionId, f.id, `${project.code}-${f.name}.dxf`))}>
                     <Download aria-hidden className="h-4 w-4" />{f.name}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {approved && canDownload && acceptedQuote && (
+          <section aria-labelledby="handover-quotation" className="px-5 py-3">
+            <h3 id="handover-quotation" className="inline-flex items-center gap-2 text-[13px] font-semibold text-slate-700">
+              <FileText aria-hidden className="h-4 w-4 text-slate-500" />{t('handover.quotationFiles')}
+            </h3>
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {(['pdf', 'csv'] as const).map((format) => (
+                <li key={format}>
+                  <Button size="sm" onClick={() => void download(() => quotationApi.download(acceptedQuote, project.code, format))}>
+                    <Download aria-hidden className="h-4 w-4" />{format.toUpperCase()}
                   </Button>
                 </li>
               ))}

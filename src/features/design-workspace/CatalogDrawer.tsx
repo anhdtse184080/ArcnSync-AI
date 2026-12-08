@@ -16,6 +16,8 @@ interface Props {
   sameCount?: number;
   /** Puts the product on all those items. */
   onPickAll?: (p: Product) => void;
+  /** The project's style: its products come first and get a tag. */
+  preferStyle?: { id: string; name: string } | null;
   onClose: () => void;
 }
 
@@ -28,7 +30,7 @@ const toProduct = (p: CatalogProduct): Product => ({
 });
 
 /** Catalog grid inside the workspace. Category is fixed to the item's (no swapping across categories). */
-export function CatalogDrawer({ element, editable, onPick, sameCount = 0, onPickAll, onClose }: Props) {
+export function CatalogDrawer({ element, editable, onPick, sameCount = 0, onPickAll, preferStyle = null, onClose }: Props) {
   const pickAll = editable && sameCount > 1 && onPickAll ? onPickAll : null;
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
@@ -37,6 +39,7 @@ export function CatalogDrawer({ element, editable, onPick, sameCount = 0, onPick
   const [supplierId, setSupplierId] = useState('');
   const [suppliers, setSuppliers] = useState<Record<string, string>>({});
   const [items, setItems] = useState<Product[] | null>(null);
+  const [styleMatch, setStyleMatch] = useState<Set<string>>(() => new Set());
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
@@ -56,10 +59,15 @@ export function CatalogDrawer({ element, editable, onPick, sameCount = 0, onPick
 
   useEffect(() => {
     let alive = true;
-    catalogService.listProducts({
-      q: query || undefined, categoryId: element.category.id, status: 'ACTIVE', page, limit: PAGE,
+    const params = {
+      q: query || undefined, categoryId: element.category.id, status: 'ACTIVE' as const, page, limit: PAGE,
       minPrice: min || undefined, maxPrice: max || undefined, supplierId: supplierId || undefined,
-    }).then((r) => {
+    };
+    // a backend without preferStyleId rejects the unknown field: list without the style order then
+    const list = preferStyle
+      ? catalogService.listProducts({ ...params, preferStyleId: preferStyle.id }).catch(() => catalogService.listProducts(params))
+      : catalogService.listProducts(params);
+    list.then((r) => {
       if (!alive) return;
       setTotal(r.total);
       setSuppliers((s) => {
@@ -68,10 +76,14 @@ export function CatalogDrawer({ element, editable, onPick, sameCount = 0, onPick
         return next;
       });
       const got = r.items.map(toProduct);
+      if (preferStyle) {
+        const hits = r.items.filter((p) => p.styles?.some((s) => s.id === preferStyle.id)).map((p) => p.id);
+        setStyleMatch((cur) => new Set([...(page === 1 ? [] : cur), ...hits]));
+      }
       setItems((cur) => (page === 1 || !cur ? got : [...cur, ...got]));
     }, (e) => alive && setError(errorText(e)));
     return () => { alive = false; setError(''); };
-  }, [element.category.id, query, min, max, supplierId, page, retry]);
+  }, [element.category.id, query, min, max, supplierId, page, retry, preferStyle?.id]);
 
   return (
     <div className={`fixed inset-0 ${Z.sheet} flex justify-end`}>
@@ -81,7 +93,7 @@ export function CatalogDrawer({ element, editable, onPick, sameCount = 0, onPick
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-3.5">
           <div className="min-w-0">
             <h2 className="truncate text-[15px] font-semibold text-ink">{t('ws.catalogTitle', { category: element.category.name })}</h2>
-            <p className="text-xs text-subtext">{t('ws.catalogHint')}</p>
+            <p className="text-xs text-subtext">{t('ws.catalogHint')}{preferStyle && ` ${t('ws.styleFirst', { style: preferStyle.name })}`}</p>
           </div>
           <button type="button" onClick={onClose} aria-label={t('common.close')} className="rounded-md p-1.5 text-subtext hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand">
             <X className="h-5 w-5" />
@@ -116,6 +128,7 @@ export function CatalogDrawer({ element, editable, onPick, sameCount = 0, onPick
                       <Thumb path={p.thumbnail_url} className="aspect-[4/3] w-full" />
                       <p className="mt-2 line-clamp-2 font-medium leading-snug text-ink">{p.name}</p>
                       <p className="truncate text-xs text-subtext">{p.supplier_name}</p>
+                      {preferStyle && styleMatch.has(p.id) && <span className="mt-1 self-start rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-medium text-brand">{preferStyle.name}</span>}
                       {size && <p className="truncate text-xs tabular-nums text-subtext">{size}</p>}
                       <div className="mt-auto flex items-center justify-between gap-2 pt-2">
                         <span className="font-semibold tabular-nums text-ink">{formatVnd(p.unit_price)}</span>

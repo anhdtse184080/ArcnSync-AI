@@ -1365,6 +1365,7 @@ export const en = {
     ceilingHint: 'Add the ceiling and stand inside at eye level',
     catalogTitle: '{category} in the catalog',
     catalogHint: 'Only products in the same category can replace this item.',
+    styleFirst: '{style} pieces are listed first.',
     search: 'Search',
     searchProducts: 'Search products',
     minPrice: 'Min price (₫)',
@@ -1721,8 +1722,8 @@ export const en = {
     history: 'Revisions',
     oldRevision: 'You are viewing an older revision (read-only). The latest is revision {n}.',
     openWorkspace: 'Open workspace',
-    // vi: Muốn sửa lại mặt bằng?
-    editLayout: 'Want to change the layout?',
+    // vi: Sửa lại mặt bằng
+    editLayout: 'Change layout',
     openHandover: 'Follow the handover',
     acceptedBanner: 'Accepted. The design team is preparing the handover package.',
     changesRequestedHomeowner: 'You asked for changes. Lead will change the products; once you approve them again, you get a new quotation.',
@@ -1772,6 +1773,7 @@ export const en = {
     },
     uploading: 'Uploading {pct}%',
     dxf: 'Drawings (DXF)',
+    quotationFiles: 'Quotation',
     empty: 'No files yet.',
     download: 'Download {name}',
     delete: 'Delete {name}',
