@@ -286,16 +286,19 @@ export type CommentKind = 'element' | 'point' | 'general';
 export const commentKind = (c: Comment): CommentKind => (c.kind === 'ELEMENT' ? 'element' : c.kind === 'POINT' ? 'point' : 'general');
 
 /**
- * The homeowner's reason for going back to a layout (systemKind REOPEN_REASON): a note, never a task. It has no
- * Mark as addressed / Accept / Not yet, and never counts as open or waiting. A missing field (older backend) is not a note.
+ * A note the system wrote for the homeowner: their reason for going back to a layout (systemKind REOPEN_REASON) or for
+ * asking for changes (CHANGE_REQUEST). Never a task: it has no Mark as addressed / Accept / Not yet, and never counts as
+ * open or waiting. A missing field (older backend) is not a note.
  */
-export const isSystemNote = (c: Partial<Pick<Comment, 'system_kind'>>) => c.system_kind === 'REOPEN_REASON';
+export const isSystemNote = (c: Partial<Pick<Comment, 'system_kind'>>) =>
+  c.system_kind === 'REOPEN_REASON' || c.system_kind === 'CHANGE_REQUEST';
 
 export interface ReopenNote { id: string; text: string }
 
 /**
- * Reopen notes written on this version, oldest first: "Homeowner went back to {label}: “{reason}”". The label is the
- * version this one was copied from, as the version list names it ("an earlier layout" when that version is unknown).
+ * System notes written on this version, oldest first. A reopen reads "Homeowner went back to {label}: “{reason}”", where the
+ * label is the version this one was copied from, as the version list names it ("an earlier layout" when that version is
+ * unknown). A change request reads "Homeowner asked for changes: “{reason}”".
  */
 export function reopenNotes(
   threads: Pick<CommentThread, 'root'>[], version: Pick<VersionSummary, 'id' | 'parent_version_id'>, labels: Record<string, string>,
@@ -303,7 +306,12 @@ export function reopenNotes(
   const source = version.parent_version_id ? labels[version.parent_version_id] : undefined;
   return threads
     .filter((x) => isSystemNote(x.root) && x.root.design_version_id === version.id)
-    .map(({ root }) => ({ id: root.id, text: t('comments.reopenNote', { label: source ?? t('comments.anEarlierLayout'), reason: root.content.trim() }) }));
+    .map(({ root }) => ({
+      id: root.id,
+      text: root.system_kind === 'CHANGE_REQUEST'
+        ? t('comments.changeRequestNote', { reason: root.content.trim() })
+        : t('comments.reopenNote', { label: source ?? t('comments.anEarlierLayout'), reason: root.content.trim() }),
+    }));
 }
 
 export interface CommentThread {

@@ -407,6 +407,13 @@ test('reopenNotes: notes of this version only, labelled with the version it was 
   assert.deepEqual(reopenNotes(threads, { id: 'v6', parent_version_id: 'v5' }, labels), []);
 });
 
+test('isSystemNote / reopenNotes: a CHANGE_REQUEST note shows why the homeowner asked for changes', () => {
+  const note = noteComment({ id: 'n2', system_kind: 'CHANGE_REQUEST', content: ' Swap the sofa ' });
+  assert.equal(isSystemNote(note), true);
+  assert.deepEqual(reopenNotes([{ root: note }], { id: 'v5', parent_version_id: 'v4' }, {}),
+    [{ id: 'n2', text: 'Homeowner asked for changes: “Swap the sofa”' }]);
+});
+
 test('reopenDone toast tells the homeowner what to do next', () => {
   assert.equal(t('workspace.reopenDone'), "The layout is open again. Approve it when you're happy, or leave a comment for changes.");
 });

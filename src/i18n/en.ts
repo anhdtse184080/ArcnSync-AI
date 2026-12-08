@@ -1433,6 +1433,7 @@ export const en = {
   comments: {
     // vi: Chủ nhà đã quay lại {label}: “{reason}” (ghi chú lý do mở lại mặt bằng, không phải việc cần xử lý)
     reopenNote: 'Homeowner went back to {label}: “{reason}”',
+    changeRequestNote: 'Homeowner asked for changes: “{reason}”',
     // vi: một bản mặt bằng trước (khi không tìm thấy tên bản gốc)
     anEarlierLayout: 'an earlier layout',
     layoutClosed: 'This layout is approved; comments are closed.',
