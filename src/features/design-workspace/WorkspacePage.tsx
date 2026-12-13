@@ -24,7 +24,7 @@ import type { Insets } from './view';
 import type { ClickPoint, Layers, Pin, Plan2DHandle, ViewBox } from './Plan2D';
 import { LazyScene3D } from './LazyScene3D';
 import { readQuality, saveQuality } from './renderQuality';
-import { lookOf } from './interiorFinish';
+import { lookOf } from './styleLook';
 import type { NavMode, Scene3DHandle } from './Scene3D';
 import { ItemPanel } from './ItemPanel';
 import { CatalogDrawer } from './CatalogDrawer';

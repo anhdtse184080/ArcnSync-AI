@@ -125,7 +125,7 @@ export const ProfileSettings: React.FC = () => {
           </form>
 
           <section className="rounded-3xl border border-line bg-surface p-6 shadow-[0_12px_30px_rgba(15,23,42,.08)] sm:p-8">
-            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-extrabold text-ink">Notifications</h2><span className="text-xs text-subtext">Settings API unavailable</span></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-extrabold text-ink">Notifications</h2><span className="text-xs text-subtext">Coming soon</span></div>
             <div className="mt-3 divide-y divide-slate-100">{unavailablePreferences.map((label) => <div key={label} className="flex items-center justify-between gap-4 py-3"><span className="text-sm font-medium text-ink">{label}</span><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-subtext">Unavailable</span></div>)}</div>
           </section>
 

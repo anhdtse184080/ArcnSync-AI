@@ -8,6 +8,7 @@ import { conceptApi, conceptSummary } from '@/features/concepts/conceptApi';
 import { unreadyDraftRooms } from '@/features/design-workspace/roomDrafts';
 import { isPreparing, nextStep, projectApi, stepIndex } from './projectApi';
 import type { Project } from './projectApi';
+import type { StageNext } from './stageNext';
 import { PROJECT_STEPS } from './steps';
 
 /*
@@ -38,13 +39,16 @@ export function queued<T>(job: () => Promise<T>, priority: Priority = 'normal'):
 }
 
 /** awaiting = open comment threads on this version whose latest message is from the other side (waitingForMe). */
-export interface LatestVersion { id: string; label: string; status: VersionStatus; type: VersionType; awaiting: number; /** Member: rooms with a draft not marked ready yet. */ draftRooms: string[] }
+export interface LatestVersion { id: string; label: string; status: VersionStatus; type: VersionType; awaiting: number; /** Member: rooms with a draft not marked ready yet. */ draftRooms: string[]; /** Made by the system and not submitted by the Lead yet: SUBMITTED, but nobody can review it. */ preparing: boolean }
 /** null = the project has no version yet; 'error' = the request failed (never treated as "no version"); 'checking' = retrying. */
 export type LatestState = LatestVersion | null | 'error' | 'checking';
 /** The latest version could not be determined (failed or being retried). */
 export const versionUnknown = (l: LatestState | undefined): l is 'error' | 'checking' => l === 'error' || l === 'checking';
 /** The version itself, when one is known. */
 export const knownVersion = (l: LatestState | undefined): LatestVersion | null => (l && typeof l === 'object' ? l : null);
+
+/** The version was really sent to the homeowner and waits for their review. */
+export const inReview = (l: LatestState | undefined) => { const v = knownVersion(l); return v?.status === 'SUBMITTED' && !v.preparing; };
 
 /** Comment threads waiting for my reply on the latest version; 0 once the project is closed. */
 export const awaitingCount = (p: Pick<Project, 'status'>, latest: LatestState | undefined) =>
@@ -54,18 +58,19 @@ export const awaitingCount = (p: Pick<Project, 'status'>, latest: LatestState | 
  * Who has to act:
  * - Designer: layout or products are open and the latest version is not waiting on the homeowner.
  * - Member of the design team: only comments in their own rooms; the stage itself is the Lead's to move.
- * - Homeowner: the latest version was sent to them (SUBMITTED).
+ * - Homeowner: the latest version was sent to them (SUBMITTED), or `stage` (contract, installment, quotation, handover) says so.
  */
-export function needsAction(role: UserRole, p: Pick<Project, 'status' | 'myProjectRole'>, latest: LatestState | undefined, gate?: ConceptGate) {
+export function needsAction(role: UserRole, p: Pick<Project, 'status' | 'myProjectRole'>, latest: LatestState | undefined, gate?: ConceptGate, stage?: StageNext | null) {
   if (versionUnknown(latest)) return false;
   // concepts sent, none chosen yet: the homeowner has to choose, the Lead waits
   if (gate === 'waiting' && role === 'homeowner') return true;
   if (gate === 'waiting' && role === 'designer' && p.myProjectRole === 'LEAD') return false;
   // a comment waiting for my reply puts the project in "Needs your action" for both sides
   if ((role === 'designer' || role === 'homeowner') && awaitingCount(p, latest) > 0) return true;
+  if (stage) return stage.act;
   if (p.myProjectRole === 'MEMBER') return !!knownVersion(latest)?.draftRooms.length;
-  if (role === 'designer') return (p.status === 'IN_DESIGN' || p.status === 'PRODUCT_SELECTION') && latest?.status !== 'SUBMITTED';
-  if (role === 'homeowner') return latest?.status === 'SUBMITTED' && p.status !== 'CANCELLED' && p.status !== 'COMPLETED';
+  if (role === 'designer') return (p.status === 'IN_DESIGN' || p.status === 'PRODUCT_SELECTION') && !inReview(latest);
+  if (role === 'homeowner') return inReview(latest) && p.status !== 'CANCELLED' && p.status !== 'COMPLETED';
   return false;
 }
 
@@ -73,12 +78,12 @@ export function needsAction(role: UserRole, p: Pick<Project, 'status' | 'myProje
  * "Next" line that agrees with the latest version, so a card never says "act" while sitting under "Waiting on others".
  * Falls back to the per-status sentence (nextStep) when no version is known.
  */
-export function nextFor(role: UserRole, p: Pick<Project, 'status' | 'designer' | 'myProjectRole'>, latest: LatestState | undefined, gate?: ConceptGate): string {
+export function nextFor(role: UserRole, p: Pick<Project, 'status' | 'designer' | 'myProjectRole'>, latest: LatestState | undefined, gate?: ConceptGate, stageSays?: string): string {
   // a closed project has nothing left to decide, whatever its version check returned
   if (isClosed(p.status)) return nextStep(role, p as Project);
   if (versionUnknown(latest)) return '';
   // the decision for this stage leads; waiting replies follow as a second sentence (the chip carries the count too)
-  const main = stageSentence(role, p, latest, gate);
+  const main = stageSays || stageSentence(role, p, latest, gate);
   const replies = awaitingCount(p, latest);
   if (!replies || (role !== 'designer' && role !== 'homeowner')) return main;
   const tail = t(`next.replies.${role}`, { n: replies });
@@ -100,13 +105,13 @@ function stageSentence(role: UserRole, p: Pick<Project, 'status' | 'designer' | 
   const v = knownVersion(latest)?.label ?? '';
   if (role === 'homeowner') {
     const d = designLabel(v);
-    if (knownVersion(latest)?.status === 'SUBMITTED') return t('next.homeowner.review', { v: d });
+    if (inReview(latest)) return t('next.homeowner.review', { v: d });
     if (knownVersion(latest)?.status === 'REVISION_REQUESTED') return t('next.homeowner.revising', { v: d });
     return t(`next.homeowner.working.${stage}`);
   }
   const ver = knownVersion(latest);
   if (!ver) return t(`next.designer.first.${stage}`);
-  if (ver.status === 'SUBMITTED') return t('next.designer.waiting', { v });
+  if (inReview(latest)) return t('next.designer.waiting', { v });
   if (ver.status === 'REVISION_REQUESTED') return t(`next.designer.changes.${stage}`, { v });
   return nextStep(role, p as Project);
 }
@@ -199,7 +204,7 @@ export function useLatestVersions(projects: Project[] | null, me: Role) {
       const comments = await queued(() => designApi.listComments(top.id), priority);
       const row = rows.current.get(id);
       const drafts = row?.myProjectRole === 'MEMBER' && row.status === 'PRODUCT_SELECTION' && top.version_type === 'RENDER_3D' ? await queued(() => designApi.listRoomDrafts(top.id), priority) : [];
-      return { id: top.id, label: top.label, status: top.status, type: top.version_type, awaiting: awaitingInScope(comments, me, row ?? {}), draftRooms: unreadyDraftRooms(drafts) };
+      return { id: top.id, label: top.label, status: top.status, type: top.version_type, awaiting: awaitingInScope(comments, me, row ?? {}), draftRooms: unreadyDraftRooms(drafts), preparing: !!top.awaiting_designer };
     }).then((v) => setLatest((x) => ({ ...x, [id]: v })), () => setLatest((x) => ({ ...x, [id]: 'error' })));
   }, [me]);
   useEffect(() => {

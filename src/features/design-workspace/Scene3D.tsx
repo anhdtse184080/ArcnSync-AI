@@ -6,8 +6,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { door, floorTiles, furnitureLeds, paintWall, skirting, wallColorOf, windowUnit } from './interiorFinish';
-import type { StyleLook } from './interiorFinish';
+import { door, floorOf, furnitureLeds, skirting, wallMaterial, windowUnit } from './interiorFinish';
+import type { StyleLook } from './styleLook';
 import { getRoomBoundary } from './rooms';
 import { changeMarks3d, disposeMarks3d } from './compare3d';
 import type { Change3D } from './compareMarks';
@@ -97,7 +97,6 @@ interface Ctx {
   models: Map<string, Promise<GLTF>>;
 }
 
-const WALL = new THREE.Color('#ece6dc');
 /** Palette of globals.css: --pri tints the selected room and boxes the picked item, --t2 greys out rooms the viewer can't edit. */
 const ROOM_TINT = '#5B6B3A';
 const DIM_TINT = '#655B47';
@@ -111,44 +110,16 @@ const box = (w: number, h: number, d: number, color: string | THREE.Color, opts:
 const WALL_CAP = '#5a5d62';
 /** Slab edge between storeys and under the ground floor. */
 const SLAB_EDGE = '#a49d92';
-let woodTex: THREE.CanvasTexture | null = null;
-/** Light oak planks, drawn once (1 tile = 1.2 m x 1.2 m of floor). */
-function floorWood(): THREE.CanvasTexture {
-  if (woodTex) return woodTex;
-  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
-  const g = cv.getContext('2d')!;
-  const rows = 8, h = 512 / rows;
-  for (let r = 0; r < rows; r++) {
-    let x = -((r * 173) % 300);
-    while (x < 512) {
-      const len = 220 + ((r * 97 + Math.floor(x)) % 160);
-      const shade = 196 + ((r * 31 + Math.floor(x / 7)) % 22);
-      g.fillStyle = `rgb(${shade + 10},${shade - 18},${shade - 58})`;
-      g.fillRect(x, r * h, len, h);
-      g.strokeStyle = 'rgba(90,60,30,0.10)'; g.lineWidth = 1;
-      for (let k = 0; k < 6; k++) { g.beginPath(); const y = r * h + 6 + k * (h - 12) / 5; g.moveTo(x, y); g.bezierCurveTo(x + len / 3, y + 3, x + 2 * len / 3, y - 3, x + len, y); g.stroke(); }
-      g.fillStyle = 'rgba(70,45,20,0.35)'; g.fillRect(x, r * h, 2, h);
-      x += len;
-    }
-    g.fillStyle = 'rgba(70,45,20,0.30)'; g.fillRect(0, r * h, 512, 2);
-  }
-  woodTex = new THREE.CanvasTexture(cv);
-  woodTex.colorSpace = THREE.SRGBColorSpace;
-  woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
-  return woodTex;
-}
-/** Floor slab: wood planks on top, plain edge on the sides (BoxGeometry face order: +x, -x, +y, -y, +z, -z). */
-/** Oak top and slab-edge sides. repeat: how often the 1.2 m tile shows across the material's UVs. */
-function slabMaterials(repeatX: number, repeatY: number, look: StyleLook = 'default') {
-  // Minimalist: large pale porcelain tiles with a soft sheen; every other style the light oak planks
-  const tiles = look === 'minimalist';
-  const top = (tiles ? floorTiles() : floorWood()).clone();
-  top.repeat.set(repeatX, repeatY);
-  top.needsUpdate = true;
-  return { edge: new THREE.MeshStandardMaterial({ color: SLAB_EDGE, roughness: 0.9 }), wood: new THREE.MeshStandardMaterial({ map: top, roughness: tiles ? 0.4 : 0.6 }) };
+/** Floor slab: the style's floor on top, plain edge on the sides (BoxGeometry face order: +x, -x, +y, -y, +z, -z). */
+/** Top in the floor of the project's style, slab-edge sides. w, d: the metres the material's UVs 0..1 cover. */
+function slabMaterials(w: number, d: number, look: StyleLook = 'default') {
+  const f = floorOf(look), map = f.map.clone();
+  map.repeat.set(w / f.size, d / f.size);
+  map.needsUpdate = true;
+  return { edge: new THREE.MeshStandardMaterial({ color: SLAB_EDGE, roughness: 0.9 }), wood: new THREE.MeshStandardMaterial({ map, color: f.color, roughness: f.roughness }) };
 }
 function slabBox(w: number, h: number, d: number, look: StyleLook = 'default') {
-  const { edge, wood } = slabMaterials(w / 1.2, d / 1.2, look);
+  const { edge, wood } = slabMaterials(w, d, look);
   const m = own(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [edge, edge, wood, edge, edge, edge])) as THREE.Mesh;
   m.receiveShadow = true;
   return m;
@@ -169,7 +140,7 @@ const boxPoly = (b: Box2D): Pt[] => [[b.minX, b.minY], [b.maxX, b.minY], [b.maxX
  */
 function slabShape(poly: Pt[], thickness: number, top: number, holes: readonly Pt[][] = [], look: StyleLook = 'default') {
   const geo = holedGeometry(poly, holesIn(holes, polyBox(poly)), thickness);
-  const { edge, wood } = slabMaterials(1 / 1.2, 1 / 1.2, look);
+  const { edge, wood } = slabMaterials(1, 1, look);
   // groups: 0 = the two caps (top and bottom after rotateX), 1 = the sides
   const m = own(new THREE.Mesh(geo, [wood, edge])) as THREE.Mesh;
   m.position.y = top - thickness;
@@ -523,7 +494,7 @@ function loadModel(models: Ctx['models'], e: DesignElement, report: (id: string,
 function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models'], alive: () => boolean, report: (id: string, issue: ModelIssue) => void, storeySlab?: number, openings: Pt[][] = [], flights?: boolean[], look: StyleLook = 'default') {
   const g = new THREE.Group();
   const s = f.scene_json;
-  const wallMat = paintWall(new THREE.MeshStandardMaterial({ color: look === 'default' ? WALL : wallColorOf(look), roughness: 0.92 }));
+  const wallMat = wallMaterial(look);
   const capMat = new THREE.MeshStandardMaterial({ color: WALL_CAP, roughness: 0.9 });
   const H = s.wall_height;
   const wallBox = (w: number, h: number, d: number, [x, y]: Pt, y0: number, rot: number) => {

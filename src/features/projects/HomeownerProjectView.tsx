@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Ban, CircleCheck, Clock, CreditCard, Sparkles } from 'lucide-react';
 
 import { AppShell, Button, Card, PageHeader, Skeleton, StatusChip } from '@/components/ui';
-import { formatDate, formatDateTime, t } from '@/i18n';
+import { formatDate, formatDateTime, formatMoney, t } from '@/i18n';
 import { canOpenWorkspace } from './projectApi';
 import { ProjectStepper } from './ProjectStepper';
 import { ConceptCard } from '@/features/concepts/ConceptCard';
@@ -17,8 +17,12 @@ import { PlanThumb } from './PlanThumb';
 import { getCurrentUser } from '@/services/authService';
 import { QuotationSummaryCard } from '@/features/quotations/QuotationSummaryCard';
 import { HandoverCard } from '@/features/quotations/HandoverCard';
+import type { QuoteStage } from '@/features/quotations/HandoverCard';
+import { todayVn } from '@/features/quotations/quotationApi';
+import { payableMilestone, stageNext } from './stageNext';
 import { SiteSurveyCard } from '@/features/site-surveys/SiteSurveyCard';
-import { designLabel, isClosed, knownVersion, needsAction, needsCheck, nextFor, useLatestVersions } from './projectView';
+import { designLabel, inReview, isClosed, knownVersion, needsAction, needsCheck, nextFor, useLatestVersions } from './projectView';
+import { stageText } from './useHomeownerStages';
 
 /** Homeowner overview of one project (/homeowner/projects/:id). Staff keeps its own layout in ProjectDetail.
  * The only "Open design" button is inside the Next step card; the latest drawing sits beside it. */
@@ -38,6 +42,8 @@ export function HomeownerProjectView({ project, onProjectChanged }: { project: P
   // While the project waits on its contract: the backend hides the contract from the homeowner until the staff send it
   // for signing (404 CONTRACT_NOT_FOUND) and has no push notifications, so ask again when the tab is shown and every 45 s.
   const waitingOnContract = project.status === 'CONTRACT_PENDING';
+  // later on the contract carries the installments: read it on load, whenever the project reloads and when the tab is shown
+  const hasContract = project.status !== 'DRAFT' && project.status !== 'CANCELLED';
   const [contract, setContract] = useState<ContractResponse | null | undefined>(undefined);
   const [contractFailed, setContractFailed] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -48,10 +54,10 @@ export function HomeownerProjectView({ project, onProjectChanged }: { project: P
     finally { setChecking(false); }
   }, [project.id]);
   useEffect(() => {
-    if (!waitingOnContract) return;
+    if (!hasContract) return;
     const refresh = () => { if (document.visibilityState === 'visible') void checkContract(); };
     Promise.resolve().then(refresh);
-    const timer = window.setInterval(refresh, 45_000);
+    const timer = waitingOnContract ? window.setInterval(refresh, 45_000) : undefined;
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
     return () => {
@@ -59,19 +65,34 @@ export function HomeownerProjectView({ project, onProjectChanged }: { project: P
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [waitingOnContract, checkContract]);
+  }, [hasContract, waitingOnContract, project, checkContract]);
 
-  // Signing happens while the project is still CONTRACT_PENDING, so read the contract, not just the project.
-  const signing = waitingOnContract && contract?.status === 'DRAFT' && contract.esignStatus === 'AWAITING_CUSTOMER';
+  const [quoteStage, setQuoteStage] = useState<QuoteStage | null>(null);
   const contractPage = `/project-contract?projectId=${encodeURIComponent(project.id)}`;
   const conceptData = useProjectConcepts(project);
   // concepts were sent and none is chosen yet: choosing one is the homeowner's next step
   const choosingConcept = conceptData.conceptDone === false && !!conceptData.concepts && conceptSummary(conceptData.concepts).submittedCount > 0;
-  const next = signing ? t('homeownerDetail.signContractNext') : choosingConcept ? t('concepts.nextHomeowner') : nextFor('homeowner', project, raw);
-  // Blue card only when the homeowner really has to act (a version was sent to them, a concept to choose, or a contract needs signing).
-  const act = signing || choosingConcept || needsAction('homeowner', project, raw);
+  // contract, installments, quotation and handover decide first; then the concept and the design versions
+  const stage = stageNext('homeowner', {
+    status: project.status, contract, quotation: quoteStage?.quotation, handover: quoteStage?.handover,
+    reviewing: inReview(raw) || failed, today: todayVn(),
+  });
+  const next = stage ? stageText(stage)
+    : choosingConcept ? t('concepts.nextHomeowner') : nextFor('homeowner', project, raw);
+  // Blue card only when the homeowner really has to act (a version was sent to them, a concept to choose, a contract to sign, an installment to pay…).
+  const act = stage ? stage.act : choosingConcept || needsAction('homeowner', project, raw);
   const open = () => navigate(`/projects/${project.id}/workspace`);
   const showConcepts = () => document.getElementById('concept')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const payments = (milestoneId?: string) => navigate(`/homeowner/payments?projectId=${encodeURIComponent(project.id)}${milestoneId ? `&milestoneId=${encodeURIComponent(milestoneId)}` : ''}`);
+  const stageAction = {
+    contract: () => navigate(contractPage), payments: () => payments(stage?.milestone?.id),
+    quotation: () => navigate(`/projects/${project.id}/quotation`),
+    handover: () => document.getElementById('handover')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+  };
+  // the payment card exists once the contract is signed; "Pay now" is on it only when the next step is something else
+  const signedContract = contract && contract.status !== 'DRAFT' && contract.status !== 'CANCELLED' ? contract : null;
+  const due = payableMilestone(signedContract);
+  const payHere = !!due && stage?.to !== 'payments';
   // watermark on the drawing, as everywhere a plan is shown at readable size
   const [stamp] = useState(() => `${getCurrentUser()?.email ?? ''} ${formatDateTime(new Date().toISOString())}`);
 
@@ -100,18 +121,30 @@ export function HomeownerProjectView({ project, onProjectChanged }: { project: P
       {(project.status === 'QUOTING' || project.status === 'COMPLETED') && <QuotationSummaryCard projectId={project.id} homeowner />}
       {/* after the quotation is accepted: review, approve and download the handover package (renders nothing before) */}
       {(project.status === 'QUOTING' || project.status === 'COMPLETED') && (
-        <HandoverCard className="mb-5" project={project} role="homeowner" projectRole={null} onChanged={onProjectChanged} />
+        <div id="handover" className="scroll-mt-24">
+          <HandoverCard className="mb-5" project={project} role="homeowner" projectRole={null} onChanged={onProjectChanged} onStage={setQuoteStage} />
+        </div>
       )}
       {/* back in product selection after asking for changes: say Lead is updating the products */}
       {project.status === 'PRODUCT_SELECTION' && <QuotationSummaryCard projectId={project.id} homeowner onlyAfterChangeRequest />}
 
-      <section className="mb-5 flex flex-col gap-4 rounded-card border border-blue-100 bg-surface p-5 shadow-card sm:flex-row sm:items-center sm:justify-between sm:p-6">
-        <div className="flex items-start gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sand-100 text-ink"><CreditCard className="h-5 w-5" /></span>
-          <div><h2 className="text-[15px] font-semibold text-ink">Contract payment</h2><p className="mt-1 text-sm text-slate-600">Review the real contract payment schedule and pay an issued installment.</p></div>
-        </div>
-        <Button variant="primary" onClick={() => navigate(`/homeowner/payments?projectId=${encodeURIComponent(project.id)}`)} className="self-start sm:self-auto">View payment schedule <ArrowRight aria-hidden className="h-4 w-4" /></Button>
-      </section>
+      {signedContract && (
+        <section aria-labelledby="contract-payments" className="mb-5 flex flex-col gap-4 rounded-card border border-line bg-surface p-5 shadow-card sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <div className="flex items-start gap-3">
+            <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sand-100 text-ink"><CreditCard className="h-5 w-5" /></span>
+            <div>
+              <h2 id="contract-payments" className="text-[15px] font-semibold text-ink">{t('homeownerDetail.payment.title')}</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {due ? t(due.dueDate ? 'homeownerDetail.payment.dueBy' : 'homeownerDetail.payment.due', { name: due.name, amount: formatMoney(due.amount), date: due.dueDate ? formatDate(due.dueDate) : '' })
+                  : t('homeownerDetail.payment.progress', { paid: signedContract.milestones.filter((m) => m.status === 'PAID').length, total: signedContract.milestones.filter((m) => m.status !== 'CANCELLED').length })}
+              </p>
+            </div>
+          </div>
+          <Button variant={payHere ? 'primary' : 'secondary'} onClick={() => payments(due?.id)} className="self-start sm:self-auto">
+            {t(payHere ? 'stageNext.button.payments' : 'homeownerDetail.payment.schedule')} <ArrowRight aria-hidden className="h-4 w-4" />
+          </Button>
+        </section>
+      )}
 
       {/* the drawing comes first: latest version beside the next step */}
       {loading ? (
@@ -125,7 +158,7 @@ export function HomeownerProjectView({ project, onProjectChanged }: { project: P
           <section aria-labelledby="latest-design" className="flex min-h-0 flex-col overflow-hidden rounded-card border border-line bg-surface shadow-card lg:col-span-3">
             <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
               <h2 id="latest-design" className="text-[15px] font-semibold text-ink">{t('homeownerDetail.latestDesign', { v: designLabel(v.label) })}</h2>
-              <StatusChip kind="version" value={v.status} size="sm" />
+              {v.preparing ? <StatusChip label={t('homeownerDetail.beingPrepared')} tone="yellow" size="sm" /> : <StatusChip kind="version" value={v.status} size="sm" />}
             </div>
             <div className="relative h-64 bg-stage sm:h-80">
               <PlanThumb versionId={v.id} className="h-full w-full" fallback={null} />
@@ -142,8 +175,8 @@ export function HomeownerProjectView({ project, onProjectChanged }: { project: P
               <h2 id="next-step" className="text-[13px] font-medium text-brand">{t('nextStep.title')}</h2>
               <p className="mt-1 text-[15px] font-semibold leading-snug text-ink sm:text-2xl sm:leading-tight">{next}</p>
             </div>
-            <Button variant="primary" onClick={signing ? () => navigate(contractPage) : choosingConcept ? showConcepts : open} className="self-start">
-              {signing ? t('homeownerDetail.signContract') : choosingConcept ? t('concepts.viewConcepts') : t('homeownerDetail.openDesign')}<ArrowRight aria-hidden className="h-4 w-4" />
+            <Button variant="primary" onClick={stage?.to ? stageAction[stage.to] : choosingConcept ? showConcepts : open} className="self-start">
+              {stage?.to ? t(`stageNext.button.${stage.to}`) : choosingConcept ? t('concepts.viewConcepts') : t('homeownerDetail.openDesign')}<ArrowRight aria-hidden className="h-4 w-4" />
             </Button>
           </section>
         ) : (

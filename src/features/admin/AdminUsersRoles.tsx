@@ -430,7 +430,7 @@ export const AdminUsersRoles: React.FC = () => {
                   className="mt-2 w-full py-3 bg-slate-300 text-slate-600 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed"
                 >
                   <Lock className="w-4 h-4" />
-                  <span>Invitation API unavailable</span>
+                  <span>Invitations are not available right now</span>
                 </button>
               </form>
             </div>

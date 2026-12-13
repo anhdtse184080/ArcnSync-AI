@@ -385,6 +385,7 @@ export function nextStep(role: UserRole, p: Project): string {
     }
     // paying the deposit starts the design phase by itself: until then the staff wait on the contract
     if (role === 'staff' || role === 'admin') return t(p.status === 'DRAFT' ? 'nextStep.staffContract' : 'nextStep.staffDeposit');
+    if (p.status === 'CONTRACT_PENDING') return t(role === 'homeowner' ? 'nextStep.homeownerContract' : 'stageNext.waitContract');
     return t('nextStep.waitingStaff');
   }
   const key = `nextStep.${p.status}.${role}`;

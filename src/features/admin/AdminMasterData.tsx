@@ -104,7 +104,7 @@ export const AdminMasterData: React.FC = () => {
             ? `Could not load design styles (HTTP ${error.status}). ${error.message}`
             : error instanceof ApiError && error.message
               ? error.message
-            : 'Could not connect to the design styles API. Check that the backend is running, then retry.');
+            : 'Could not load the design styles. Please try again.');
     }).finally(() => {
       if (!cancelled) setStylesLoading(false);
     });
@@ -503,7 +503,7 @@ export const AdminMasterData: React.FC = () => {
                   <thead>
                     <tr className="border-b border-line text-[11px] font-semibold text-subtext uppercase tracking-wider">
                       <th className="py-2.5 px-3">Category</th>
-                      <th className="py-2.5 px-3">Nhóm dự toán</th>
+                      <th className="py-2.5 px-3">Cost group</th>
                       <th className="py-2.5 px-3 text-right">Status</th>
                     </tr>
                   </thead>
@@ -515,7 +515,7 @@ export const AdminMasterData: React.FC = () => {
                         <td className="py-3 px-3 text-xs text-right">{cat.isActive ? 'Active' : 'Hidden'}</td>
                       </tr>
                     ))}
-                    {!categoryApiError && apiCategories.length === 0 && <tr><td colSpan={3} className="py-8 text-center text-xs text-slate-500">No product categories returned by the API.</td></tr>}
+                    {!categoryApiError && apiCategories.length === 0 && <tr><td colSpan={3} className="py-8 text-center text-xs text-slate-500">No product categories yet.</td></tr>}
                   </tbody>
                 </table>
               </div>
@@ -534,7 +534,7 @@ export const AdminMasterData: React.FC = () => {
               </h2>
 
               <div className="divide-y divide-slate-100">
-                {materialsFinishes.length === 0 ? <p className="py-8 text-center text-sm font-semibold text-slate-600">Trống - chưa có API</p> : materialsFinishes.map((item) => (
+                {materialsFinishes.length === 0 ? <p className="py-8 text-center text-sm font-semibold text-slate-600">Not available yet</p> : materialsFinishes.map((item) => (
                   <div
                     key={item.id}
                     className="py-3.5 flex items-center justify-between gap-4 first:pt-0 last:pb-0"
@@ -866,7 +866,7 @@ export const AdminMasterData: React.FC = () => {
             </div>
           </div>
         )}
-        </> : <div className="rounded-2xl border border-dashed border-slate-300 bg-surface px-6 py-16 text-center text-sm font-semibold text-slate-600">Trống - chưa có API</div>}
+        </> : <div className="rounded-2xl border border-dashed border-slate-300 bg-surface px-6 py-16 text-center text-sm font-semibold text-slate-600">Not available yet</div>}
       </main>
 
       {/* MODAL: EDIT DESIGN STYLE (Image 3 from previous prompt) */}

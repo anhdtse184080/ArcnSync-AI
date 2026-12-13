@@ -11,6 +11,8 @@ import type { Project } from './projectApi';
 import { PlanThumb } from './PlanThumb';
 import { awaitingCount, budgetShort, byUpdated, greeting, isClosed, knownVersion, needsAction, needsCheck, nextFor, stepProgress, unitLabel, versionUnknown } from './projectView';
 import type { ConceptGate, LatestState } from './projectView';
+import type { StageNext } from './stageNext';
+import { stagePath, stageText } from './useHomeownerStages';
 
 type CardRole = 'designer' | 'homeowner';
 
@@ -45,6 +47,8 @@ interface CardProps {
   latest: LatestState | undefined;
   /** In design, no layout, no concept chosen: the card leads to the concepts instead of the workspace. */
   gate: ConceptGate;
+  /** Homeowner: next step decided by the contract, an installment, the quotation or the handover; undefined = loading. */
+  stage: StageNext | null | undefined;
   floors: number | null | undefined;
   large: boolean;
   /** First card of "Needs your action": the only one whose button is filled. */
@@ -54,16 +58,16 @@ interface CardProps {
   onRetryVersion: (id: string) => void;
 }
 
-function ProjectCard({ p, role, latest, gate, floors, large, lead, onWorkspace, onDetails, onRetryVersion }: CardProps) {
+function ProjectCard({ p, role, latest, gate, stage, floors, large, lead, onWorkspace, onDetails, onRetryVersion }: CardProps) {
   const tone = statusInfo('project', p.status).tone;
-  const urgent = needsAction(role, p, latest, gate);
+  const urgent = needsAction(role, p, latest, gate, stage);
   const progress = stepProgress(p, role);
-  const next = nextFor(role, p, latest, gate);
+  const next = nextFor(role, p, latest, gate, stage ? stageText(stage) : undefined);
   const replies = awaitingCount(p, latest);
   const workspace = canOpenWorkspace(p.status);
   // still waiting for the first check, or the check failed / is being retried
   // a closed project never shows a check status: it has nothing left to act on
-  const pending = !isClosed(p.status) && needsCheck(p) && (latest === undefined || versionUnknown(latest));
+  const pending = !isClosed(p.status) && ((needsCheck(p) && (latest === undefined || versionUnknown(latest))) || stage === undefined);
   const retryable = latest === 'error' || latest === 'checking';
   // Both roles: the card opens the project page; the workspace has its own button.
   // The title is a real link whose hit area covers the card (keyboard and screen-reader friendly); buttons sit above it.
@@ -171,6 +175,8 @@ function ProjectCard({ p, role, latest, gate, floors, large, lead, onWorkspace, 
               ? <Button size="sm" variant={variant} onClick={() => onWorkspace(p)} aria-label={t('cards.actionFor', { action: t('projects.openWorkspace'), project: p.title })}>{t('projects.openWorkspace')}</Button>
               : <span className="max-w-[160px] text-right text-xs text-slate-500">{t('cards.notOpenYet')}</span>}
             </>
+          ) : stage?.act && stage.to ? (
+            <Link to={stagePath(p.id, stage)} aria-label={t('cards.actionFor', { action: t(`stageNext.button.${stage.to}`), project: p.title })} className={linkButton(variant)}>{t(`stageNext.button.${stage.to}`)}</Link>
           ) : gate === 'waiting' ? (
             <Link to={conceptPage} aria-label={t('cards.actionFor', { action: t('concepts.viewConcepts'), project: p.title })} className={linkButton(variant)}>{t('concepts.viewConcepts')}</Link>
           ) : workspace ? (
@@ -257,6 +263,7 @@ interface Props {
   projects: Project[] | null;
   latest: (id: string) => LatestState | undefined;
   gate: (id: string) => ConceptGate;
+  stage: (p: Project) => StageNext | null | undefined;
   onRetryVersion: (id: string) => void;
   /** A search or status filter is active: the Done group opens so matches are not hidden. */
   filtering?: boolean;
@@ -278,7 +285,7 @@ type GroupKey = 'checking' | 'failed' | 'action' | 'waiting' | 'done';
  * Cards render as soon as the project list arrives. Projects still being checked sit in "Checking…" and move into
  * their group once known; a failed check stays under "Couldn't check" (also while retrying, so focus stays on Retry).
  */
-export function ProjectCards({ role, projects, latest, gate, floors, error, onRetry, filteredOut, onClearFilters, onWorkspace, onDetails, onRetryVersion, filtering = false, large = false }: Props) {
+export function ProjectCards({ role, projects, latest, gate, stage, floors, error, onRetry, filteredOut, onClearFilters, onWorkspace, onDetails, onRetryVersion, filtering = false, large = false }: Props) {
   if (error) return <ErrorState message={error} onRetry={onRetry} />;
   if (!projects) return <ul aria-busy="true" className="space-y-2.5">{[0, 1, 2].map((i) => <CardSkeleton key={i} />)}</ul>;
   if (!projects.length) {
@@ -292,21 +299,21 @@ export function ProjectCards({ role, projects, latest, gate, floors, error, onRe
   }
   const state = (p: Project) => latest(p.id);
   const live = (p: Project) => !isClosed(p.status);
-  const loading = (p: Project) => live(p) && needsCheck(p) && state(p) === undefined;
+  const loading = (p: Project) => live(p) && !failed(p) && ((needsCheck(p) && state(p) === undefined) || stage(p) === undefined);
   const failed = (p: Project) => live(p) && versionUnknown(state(p));
   const known = (p: Project) => live(p) && !loading(p) && !failed(p);
   const groups: { key: GroupKey; items: Project[] }[] = [
     { key: 'failed', items: projects.filter(failed) },
     { key: 'checking', items: projects.filter(loading) },
-    { key: 'action', items: projects.filter((p) => known(p) && needsAction(role, p, state(p), gate(p.id))) },
-    { key: 'waiting', items: projects.filter((p) => known(p) && !needsAction(role, p, state(p), gate(p.id))) },
+    { key: 'action', items: projects.filter((p) => known(p) && needsAction(role, p, state(p), gate(p.id), stage(p))) },
+    { key: 'waiting', items: projects.filter((p) => known(p) && !needsAction(role, p, state(p), gate(p.id), stage(p))) },
     { key: 'done', items: projects.filter((p) => !live(p)) },
   ];
   return (
     <div className="space-y-6">
       {groups.filter((g) => g.items.length).map((g) => (
         <CardGroup key={g.key} group={g.key} items={[...g.items].sort(byUpdated)} forceOpen={filtering} render={(p, i) => (
-          <ProjectCard key={p.id} p={p} role={role} latest={state(p)} gate={gate(p.id)} floors={floors[p.id]} large={large} lead={g.key === 'action' && i === 0}
+          <ProjectCard key={p.id} p={p} role={role} latest={state(p)} gate={gate(p.id)} stage={stage(p)} floors={floors[p.id]} large={large} lead={g.key === 'action' && i === 0}
             onWorkspace={onWorkspace} onDetails={onDetails} onRetryVersion={onRetryVersion} />
         )} />
       ))}

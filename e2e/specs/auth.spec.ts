@@ -45,7 +45,7 @@ test('remember me stores tokens persistently and logout clears the session', asy
   const account = credentials('staff');
   const auth = new AuthPage(page);
   await auth.login(account.email, account.password, true);
-  await page.waitForURL((url) => url.pathname === '/', { timeout: 30_000 });
+  await page.waitForURL((url) => url.pathname === '/staff/projects', { timeout: 30_000 });
   const state = await page.evaluate(() => ({
     local: ['archsync-auth-session', 'archsync-access-token', 'archsync-refresh-token'].every((key) => !!localStorage.getItem(key)),
     session: ['archsync-auth-session', 'archsync-access-token', 'archsync-refresh-token'].some((key) => !!sessionStorage.getItem(key)),
@@ -56,7 +56,7 @@ test('remember me stores tokens persistently and logout clears the session', asy
   expect(cleared).toBe(true);
 
   await auth.login(account.email, account.password, false);
-  await page.waitForURL((url) => url.pathname === '/', { timeout: 30_000 });
+  await page.waitForURL((url) => url.pathname === '/staff/projects', { timeout: 30_000 });
   const temporary = await page.evaluate(() => ({
     session: ['archsync-auth-session', 'archsync-access-token', 'archsync-refresh-token'].every((key) => !!sessionStorage.getItem(key)),
     local: ['archsync-auth-session', 'archsync-access-token', 'archsync-refresh-token'].some((key) => !!localStorage.getItem(key)),
@@ -133,7 +133,7 @@ test('signup, wrong OTP and email OTP activation', async ({ page }) => {
   await page.getByRole('button', { name: 'Verify' }).click();
   await expect(page).toHaveURL(/\/login$/, { timeout: 10_000 });
   await auth.login(alias, 'E2e@Test12345');
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/homeowner\/projects$/);
 });
 
 test('forgot and reset password only for a fresh Gmail alias', async ({ page }) => {
@@ -162,7 +162,7 @@ test('forgot and reset password only for a fresh Gmail alias', async ({ page }) 
   await page.getByRole('button', { name: 'Reset Password' }).click();
   await expect(page).toHaveURL(/\/login$/, { timeout: MAIL_ACTION_TIMEOUT });
   await auth.login(alias, 'E2e@Changed123');
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/homeowner\/projects$/);
 });
 
 test('broken access token is refreshed; invalid refresh token ends its own session', async ({ page }) => {
@@ -170,7 +170,7 @@ test('broken access token is refreshed; invalid refresh token ends its own sessi
   const account = credentials('staff');
   const auth = new AuthPage(page);
   await auth.login(account.email, account.password, true);
-  await page.waitForURL((url) => url.pathname === '/', { timeout: 30_000 });
+  await page.waitForURL((url) => url.pathname === '/staff/projects', { timeout: 30_000 });
   await page.evaluate(() => localStorage.setItem('archsync-access-token', 'invalid-access-token'));
   const firstProfileResponse = page.waitForResponse((response) => response.url().endsWith('/users/me'), { timeout: 30_000 });
   const refreshResponse = page.waitForResponse((response) => response.url().endsWith('/auth/refresh'), { timeout: 30_000 });

@@ -9,11 +9,14 @@ import { getProjectContract } from '@/features/projects/services/contractsApi';
 import type { MilestoneStatus } from '@/features/projects/services/contractsApi';
 import { designApi } from '@/features/design-workspace/designApi';
 import { quotationApi } from './quotationApi';
+import type { QuotationSummary } from './quotationApi';
 import { acceptOf, fileSize, HANDOVER_ASSET_TYPES, HANDOVER_REASON_MAX, handoverApi, isEditable, validateHandoverFiles } from './handoverApi';
-import type { Handover, HandoverAsset, HandoverAssetType } from './handoverApi';
+import type { Handover, HandoverAsset, HandoverAssetType, HandoverStatus } from './handoverApi';
 import { ConfirmDialog } from './QuotationDialogs';
 import { canHomeownerDownload, canPreview, canSeeDxf, milestoneClear, submitHandoverBlock } from './handoverRules';
 import { LazyGlbPreview } from '@/components/viewer';
+
+export interface QuoteStage { quotation: QuotationSummary | null; handover: HandoverStatus | null }
 
 type Dialog =
   | { kind: 'submit' }
@@ -32,10 +35,12 @@ const TYPE_ICON: Record<HandoverAssetType, typeof ImageIcon> = { RENDER_IMAGE: I
  * - Staff, admin and members read it and download the files.
  * Renders nothing until the homeowner accepts a quotation.
  */
-export function HandoverCard({ project, role, projectRole, className = '', onChanged }: {
+export function HandoverCard({ project, role, projectRole, className = '', onChanged, onStage }: {
   project: Pick<Project, 'id' | 'code' | 'status'>; role: UserRole; projectRole: ProjectRole | null; className?: string;
   /** Called after approving, so the page reloads the project (payment, status). */
   onChanged?: () => void;
+  /** Latest quotation and package status, when loaded and on every change: the page's next step reads them. */
+  onStage?: (stage: QuoteStage) => void;
 }) {
   const navigate = useNavigate();
   /** undefined = loading, null = no accepted quotation yet (no handover). */
@@ -43,6 +48,7 @@ export function HandoverCard({ project, role, projectRole, className = '', onCha
   const [floors, setFloors] = useState<{ id: string; name: string }[]>([]);
   /** The accepted quotation, for its PDF / CSV in the package. */
   const [acceptedQuote, setAcceptedQuote] = useState<{ id: string; revisionNo: number } | null>(null);
+  const [latestQuote, setLatestQuote] = useState<QuotationSummary | null | undefined>(undefined);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -54,12 +60,19 @@ export function HandoverCard({ project, role, projectRole, className = '', onCha
   const load = useCallback(async () => {
     setError('');
     try {
-      const accepted = (await quotationApi.list(project.id)).find((q) => q.status === 'ACCEPTED');
+      const quotes = await quotationApi.list(project.id);
+      const accepted = quotes.find((q) => q.status === 'ACCEPTED');
+      setLatestQuote(quotes[0] ?? null);
       setAcceptedQuote(accepted ? { id: accepted.id, revisionNo: accepted.revisionNo } : null);
       setHandover(accepted ? await handoverApi.get(accepted.designVersionId) : null);
     } catch (e) { setError(errorText(e)); }
   }, [project.id]);
   useEffect(() => { Promise.resolve().then(load); }, [load]);
+
+  const handoverStatus = handover === undefined ? undefined : handover?.status ?? null;
+  useEffect(() => {
+    if (latestQuote !== undefined && handoverStatus !== undefined) onStage?.({ quotation: latestQuote, handover: handoverStatus });
+  }, [latestQuote, handoverStatus, onStage]);
 
   // the DXF is part of what is handed over: list the floors once the package is approved
   const approved = handover?.status === 'APPROVED';

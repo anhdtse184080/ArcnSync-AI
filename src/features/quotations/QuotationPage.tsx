@@ -16,7 +16,7 @@ import { collapseKey, defaultCollapsed } from './bomView';
 import { changeRequestsLeft } from './changeRequests';
 
 type Dialog =
-  | { kind: 'validUntil' } | { kind: 'send' } | { kind: 'accept' } | { kind: 'requestChanges' }
+  | { kind: 'validUntil' } | { kind: 'extend' } | { kind: 'send' } | { kind: 'accept' } | { kind: 'requestChanges' }
   | { kind: 'options'; item: QuotationItem; elementId: string };
 
 /** What the page needs from the approved design version: its label and the design items per product (for "Try options"). */
@@ -39,7 +39,7 @@ const projectHome = (role: string, id: string) =>
 /**
  * Quotation / BOM of a project (/projects/:projectId/quotation): lines grouped by cost group, design fee, comparison
  * with the budget, "Try options" per line (estimate only), revisions. The backend creates the draft when the homeowner
- * approves the products; staff in charge (or admin) sets the expiry and sends it; the homeowner accepts it or asks for
+ * approves the products; staff in charge (or admin) sets the expiry, sends it and extends it when it expired; the homeowner accepts it or asks for
  * changes. Lead / members and other staff only read and download.
  */
 export function QuotationPage() {
@@ -95,6 +95,8 @@ export function QuotationPage() {
   const draft = manager && isLatest && quotation?.status === 'DRAFT';
   const open = isLatest && quotation?.status === 'SENT';
   const expired = open && !!quotation?.validUntil && quotation.validUntil < todayVn();
+  /** Staff in charge / admin bring an expired quotation back to the homeowner with a new date. */
+  const canExtend = manager && expired;
   const pickedCount = Object.keys(picked).length;
   const estimate = useMemo(() => (quotation && pickedCount ? estimateWith(quotation, picked) : null), [quotation, picked, pickedCount]);
 
@@ -159,6 +161,7 @@ export function QuotationPage() {
   const changesLeft = changeRequestsLeft(q);
   // exactly one primary action per state
   const primary = draft ? <Button variant="primary" onClick={() => setDialog({ kind: 'send' })}>{t('quotation.send')}</Button>
+    : canExtend ? <Button variant="primary" onClick={() => setDialog({ kind: 'extend' })}>{t('quotation.extend')}</Button>
     : homeowner && open ? <Button variant="primary" disabled={expired} title={expired ? t('quotation.expired', { date: formatDate(q.validUntil!) }) : undefined} onClick={() => setDialog({ kind: 'accept' })}>{t('quotation.accept')}</Button>
     : null;
   const secondary = (
@@ -197,7 +200,7 @@ export function QuotationPage() {
 
   const workspaceLink = <Link to={`/projects/${projectId}/workspace`} className="font-semibold underline">{t('quotation.openWorkspace')}</Link>;
   const banner = !isLatest ? <Banner>{t('quotation.oldRevision', { n: latest?.revisionNo ?? q.revisionNo })}</Banner>
-    : expired || q.status === 'EXPIRED' ? <Banner tone="amber">{q.validUntil ? t('quotation.expired', { date: formatDate(q.validUntil) }) : t('quotation.expiredNoDate')}</Banner>
+    : expired || q.status === 'EXPIRED' ? <Banner tone="amber">{q.validUntil ? t(canExtend ? 'quotation.expiredManager' : 'quotation.expired', { date: formatDate(q.validUntil) }) : t('quotation.expiredNoDate')}</Banner>
     : q.status === 'ACCEPTED' ? <Banner>{t('quotation.acceptedBanner')} <Link to={back.to} className="font-semibold underline">{t('quotation.openHandover')}</Link></Banner>
     // the homeowner went back to the layout: same text for every role, no workspace link (products are chosen again first)
     : cancelledByReopen(q) ? <Banner tone="amber">{t('quotation.cancelledByReopen')}</Banner>
@@ -372,6 +375,10 @@ export function QuotationPage() {
       {dialog?.kind === 'validUntil' && (
         <ValidUntilDialog initial={q.validUntil} onClose={() => setDialog(null)}
           onSubmit={(v) => act(() => quotationApi.updateValidUntil(q.id, v))} />
+      )}
+      {dialog?.kind === 'extend' && (
+        <ValidUntilDialog extend initial={q.validUntil} onClose={() => setDialog(null)}
+          onSubmit={(v) => act(() => quotationApi.extend(q.id, v!))} />
       )}
       {dialog?.kind === 'send' && (
         <ConfirmDialog title={t('quotation.send')} confirm={t('quotation.send')} onClose={() => setDialog(null)}

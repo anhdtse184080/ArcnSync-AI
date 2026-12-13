@@ -7,6 +7,7 @@ import type { Project } from '@/features/projects/projectApi';
 import { getProjectContract } from '@/features/projects/services/contractsApi';
 import type { ContractResponse, PaymentMilestoneResponse } from '@/features/projects/services/contractsApi';
 import { ApiError } from '@/services/authService';
+import { formatDate, t } from '@/i18n';
 import { paymentService } from '@/services/paymentService';
 import type { PaymentTransaction } from '@/services/paymentService';
 
@@ -99,9 +100,9 @@ export function HomeownerPayments() {
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
       setPaymentError(code === 'PAYMENT_GATEWAY_NOT_CONFIGURED'
-        ? 'PayOS is not configured in the backend environment. Set PAYOS_CLIENT_ID, PAYOS_API_KEY, and PAYOS_CHECKSUM_KEY, then restart the backend.'
+        ? 'Online payment is not available right now. Please contact the staff in charge.'
         : code === 'PAYMENT_GATEWAY_ERROR'
-          ? 'The backend could not create a PayOS checkout link. Check the backend logs and PayOS configuration.'
+          ? 'Could not open the payment page. Please try again in a few minutes.'
           : error instanceof Error ? error.message : 'Could not create the PayOS payment link.');
     } finally { paymentInFlight.current = false; setCreatingPayment(false); }
   };
@@ -153,7 +154,7 @@ export function HomeownerPayments() {
         ) : (
           <>
             <Link to={projectId ? `/homeowner/projects/${encodeURIComponent(projectId)}` : '/homeowner/projects'} className="inline-flex items-center gap-2 text-sm font-semibold text-ink"><ArrowLeft size={16} /> Back to project</Link>
-            <div className="mt-5"><p className="text-sm font-semibold text-ink">Contract · Payment schedule</p><h1 className="mt-1 text-3xl font-extrabold tracking-tight sm:text-4xl">Project payments</h1><p className="mt-2 text-sm leading-6 text-slate-600">Project, contract, and payment milestone details are loaded directly from the API.</p></div>
+            <div className="mt-5"><p className="text-sm font-semibold text-ink">Contract · Payment schedule</p><h1 className="mt-1 text-3xl font-extrabold tracking-tight sm:text-4xl">Project payments</h1><p className="mt-2 text-sm leading-6 text-slate-600">Your contract installments: what is paid, what is due now and what comes next.</p></div>
 
             {contextLoading ? <div className="mt-7 rounded-3xl border border-line bg-surface p-8 text-center text-sm text-slate-500">Loading project and contract…</div>
               : contextError ? <div role="alert" className="mt-7 flex flex-col gap-4 rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700 sm:flex-row sm:items-center sm:justify-between"><span>{contextError}</span><button type="button" onClick={() => void loadContext()} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-rose-300 bg-white px-4 font-semibold text-rose-800 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"><RefreshCw size={15} /> Try again</button></div>
@@ -162,14 +163,14 @@ export function HomeownerPayments() {
                     : <div className="mt-7 grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,.8fr)]">
                       <div className="space-y-5">
                         <section className="rounded-3xl border border-line bg-surface p-5 shadow-sm sm:p-7">
-                          <div className="flex items-start gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-sand-100 text-ink"><FileText size={21} /></span><div><h2 className="text-lg font-bold">{contract.contractNo}</h2><p className="mt-0.5 text-sm text-slate-500">{contract.status} · {contract.esignStatus}</p></div></div>
+                          <div className="flex items-start gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-sand-100 text-ink"><FileText size={21} /></span><div><h2 className="text-lg font-bold">{contract.contractNo}</h2><p className="mt-0.5 text-sm text-slate-500">{contract.esignStatus === 'SIGNED' ? 'Signed' : 'Not signed yet'}</p></div></div>
                           <dl className="mt-6 grid gap-4 border-t border-line pt-5 sm:grid-cols-2"><div><dt className="text-xs text-slate-500">Project</dt><dd className="mt-1 text-sm font-semibold">{project.title}</dd></div><div><dt className="text-xs text-slate-500">Home</dt><dd className="mt-1 text-sm font-semibold">{project.apartment ? `${project.apartment.buildingName} · ${project.apartment.address}` : 'Not assigned'}</dd></div><div><dt className="text-xs text-slate-500">Total contract fee</dt><dd className="mt-1 text-sm font-semibold">{formatVnd(contract.totalDesignFee)}</dd></div><div><dt className="text-xs text-slate-500">Signed date</dt><dd className="mt-1 text-sm font-semibold">{contract.signedDate ? new Date(`${contract.signedDate}T00:00:00`).toLocaleDateString('en-GB') : 'Not signed'}</dd></div></dl>
                         </section>
                         <section className="rounded-3xl border border-line bg-surface p-5 shadow-sm sm:p-7">
                           <div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold">Payment milestones</h2><p className="mt-1 text-sm text-slate-500">Based on the contract payment schedule.</p></div><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">{payableMilestones.length} payable</span></div>
                           <div className="mt-5 space-y-3">{milestones.map((milestone) => <div key={milestone.id} className={`flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center ${selectedMilestone?.id === milestone.id ? 'border-brand bg-brand-soft' : 'border-line bg-sand-50'}`}>
                             <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-bold ${selectedMilestone?.id === milestone.id ? 'bg-brand text-white' : 'bg-surface text-slate-500'}`}>{milestone.seqNo}</span>
-                            <div className="min-w-0 flex-1"><p className="text-sm font-bold">{milestone.name}</p><p className="mt-0.5 text-xs text-slate-500">{milestone.stageType} · {milestone.dueTrigger}{milestone.dueDate ? ` · Due ${milestone.dueDate}` : ''}</p></div>
+                            <div className="min-w-0 flex-1"><p className="text-sm font-bold">{milestone.name}</p><p className="mt-0.5 text-xs text-slate-500">{milestone.dueDate ? `Due ${formatDate(milestone.dueDate)}` : t(`newContract.dueTrigger.${milestone.dueTrigger}`)}</p></div>
                             <div className="text-left sm:text-right"><b className="text-sm tabular-nums">{formatVnd(milestone.amount)}</b><span className={`mt-1 block rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass[milestone.status]}`}>{milestoneStatusLabel[milestone.status]}</span></div>
                             {isPayable(milestone) && <button type="button" disabled={creatingPayment} onClick={() => void startPayment(milestone)} className="rounded-lg bg-brand px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{creatingPayment ? 'Creating payment link…' : 'Pay now'}</button>}
                           </div>)}</div>
@@ -178,7 +179,7 @@ export function HomeownerPayments() {
                       <aside className="sticky top-5 rounded-3xl border border-line bg-surface p-5 shadow-sm sm:p-6">
                         <h2 className="text-lg font-bold">Payment summary</h2>
                         {selectedMilestone ? <><div className="mt-5 flex justify-between gap-3 text-sm"><span className="text-slate-500">Milestone</span><span className="font-semibold">{selectedMilestone.name}</span></div><div className="mt-3 flex items-end justify-between gap-3 border-b border-line pb-5"><span className="text-sm text-slate-500">Amount due</span><strong className="text-2xl tabular-nums">{formatVnd(selectedMilestone.amount)}</strong></div><button type="button" disabled={creatingPayment} onClick={() => void startPayment(selectedMilestone)} className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-3.5 text-sm font-bold text-white shadow-sm hover:bg-brand-hover disabled:opacity-60"><CreditCard size={17} /> {creatingPayment ? 'Creating PayOS link…' : 'Pay now'} <ArrowRight size={16} /></button></>
-                          : <p className="mt-4 rounded-xl bg-sand-50 p-4 text-sm text-slate-600">No invoiced or overdue milestones are available for payment.</p>}
+                          : <p className="mt-4 rounded-xl bg-sand-50 p-4 text-sm text-slate-600">Nothing to pay right now.</p>}
                         {paymentError && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm text-rose-700">{paymentError}</p>}
                         <p className="mt-4 flex items-center justify-center gap-1.5 text-center text-[11px] text-subtext"><ShieldCheck size={14} /> Payment links are provided by PayOS</p>
                       </aside>

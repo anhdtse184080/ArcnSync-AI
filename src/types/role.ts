@@ -12,13 +12,14 @@ export interface User {
   badgeTitle?: string; // For example: "Staff", "Supplier Partner", "Studio Designer", "Admin"
 }
 
-// Landing path after login / on logo click: the shared homepage for everyone, except admin who lands on the dashboard.
+// Landing path after login, on logo click and when a page is not allowed for the role: the role's own work page.
+// The public homepage stays at '/' (footer logo).
 // navItems drive the role-based Header menu (skill ui-nghiep-vu §2, only pages that exist).
 type RoleNavItem = { label: string; path: string; children?: { label: string; path: string }[] };
 
 export const ROLE_CONFIG: Record<UserRole, { defaultPath: string; badge: string; navItems: RoleNavItem[] }> = {
   homeowner: {
-    defaultPath: '/',
+    defaultPath: '/homeowner/projects',
     badge: t('role.homeowner'),
     navItems: [
       { label: t('nav.myProjects'), path: '/homeowner/projects' },
@@ -29,7 +30,7 @@ export const ROLE_CONFIG: Record<UserRole, { defaultPath: string; badge: string;
     ],
   },
   staff: {
-    defaultPath: '/',
+    defaultPath: '/staff/projects',
     badge: 'Staff',
     navItems: [
       { label: t('nav.projects'), path: '/staff/projects' },
@@ -42,7 +43,7 @@ export const ROLE_CONFIG: Record<UserRole, { defaultPath: string; badge: string;
     ],
   },
   designer: {
-    defaultPath: '/',
+    defaultPath: '/designer/projects',
     badge: t('role.designer'),
     navItems: [
       { label: t('nav.assignedProjects'), path: '/designer/projects' },
@@ -52,7 +53,7 @@ export const ROLE_CONFIG: Record<UserRole, { defaultPath: string; badge: string;
     ],
   },
   supplier: {
-    defaultPath: '/',
+    defaultPath: '/supplier-dashboard',
     badge: t('role.supplier'),
     navItems: [
       { label: t('nav.dashboard'), path: '/supplier-dashboard' },

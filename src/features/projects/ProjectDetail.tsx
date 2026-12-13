@@ -26,6 +26,9 @@ import type { ContractToast } from './CreateContractModal';
 import { getProjectContract } from './services/contractsApi';
 import { isUuid } from './services/contractsApi';
 import type { ContractResponse } from './services/contractsApi';
+import { stageNext } from './stageNext';
+import type { QuoteStage } from '@/features/quotations/HandoverCard';
+import { todayVn } from '@/features/quotations/quotationApi';
 
 /** Project overview for Staff (/staff/projects/:id), Designer (/designer/projects/:id) and Homeowner (/homeowner/projects/:id). */
 export function ProjectDetail() {
@@ -41,8 +44,10 @@ export function ProjectDetail() {
   const [designers, setDesigners] = useState<DesignerOption[] | null>(null);
   const [error, setError] = useState('');
   const [offTeam, setOffTeam] = useState(false);
-  /** Staff only. undefined = not checked yet (or the check failed), null = the project has no contract. */
+  /** Staff and designers. undefined = not checked yet (or the check failed), null = the project has no contract. */
   const [contract, setContract] = useState<ContractResponse | null | undefined>(undefined);
+  /** Latest quotation and handover, reported by HandoverCard while quoting. */
+  const [quoteStage, setQuoteStage] = useState<QuoteStage | null>(null);
   const [contractOpen, setContractOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   /** Bumped after the Lead changes, so the room assignments are fetched again. */
@@ -68,7 +73,7 @@ export function ProjectDetail() {
   useEffect(() => { Promise.resolve().then(load); }, [load]);
 
   const loadContract = useCallback(async () => {
-    if (!staff || !id) return;
+    if ((!staff && !designer) || !isUuid(id)) return;
     try {
       setContract(await getProjectContract(id));
       setContractCheckFailed(false);
@@ -77,8 +82,10 @@ export function ProjectDetail() {
       setContract(undefined);
       setContractCheckFailed(true);
     }
-  }, [id, staff]);
-  useEffect(() => { Promise.resolve().then(loadContract); }, [loadContract]);
+  }, [id, staff, designer]);
+  // installments change with the project status (layout approved, products approved): read the contract again then
+  const loadedStatus = project?.status;
+  useEffect(() => { Promise.resolve().then(loadContract); }, [loadContract, loadedStatus]);
 
   const forVersions = useMemo(() => (designer && project ? [project] : null), [designer, project]);
   const { latest, ready } = useLatestVersions(forVersions, 'designer');
@@ -137,8 +144,12 @@ export function ProjectDetail() {
     ? t(conceptSummary(conceptData.concepts).submittedCount ? 'concepts.nextLeadWaiting' : 'concepts.nextLead')
     : '';
   // one sentence for this page and the project's card; a designer waits for the version check
-  const next = waitingDeposit
-    ? t('nextStep.staffWaitingDeposit')
+  const stage = stageNext(role, {
+    status: project.status, contract, quotation: quoteStage?.quotation, handover: quoteStage?.handover,
+    lead: projectRole === 'LEAD', today: todayVn(),
+  });
+  const next = stage
+    ? t(`stageNext.${stage.key}`, { name: stage.milestone?.name ?? '' })
     : conceptNext || (designer && !ready ? '' : nextFor(role, project, designer ? latest(project.id) : undefined));
 
   // quotation stage: staff's next step is the quotation, the workspace stays one click away
@@ -154,7 +165,9 @@ export function ProjectDetail() {
     : quoting ? <Button onClick={openQuotation}>{t('projectDetail.openQuotation')}</Button> : undefined;
 
   // exactly one primary action, following the next step
-  const primary = quotationFirst
+  const primary = staff && stage?.to === 'contract'
+    ? <Button variant="primary" onClick={() => navigate(contractPage)}>{t(stage.act ? 'stageNext.button.openContract' : 'stageNext.button.viewContract')}</Button>
+    : quotationFirst
     ? <Button variant="primary" onClick={openQuotation}>{t('projectDetail.openQuotation')}</Button>
     : conceptFirst
     ? <Button variant="primary" onClick={toConcepts}>{t('projectDetail.workOnConcepts')}</Button>
@@ -192,7 +205,7 @@ export function ProjectDetail() {
           )}
           {staff && contractCheckFailed && <Button title={t('contractPage.contractStatusFailed')} onClick={() => void loadContract()}>{t('contractPage.retryCheck')}</Button>}
           {/* A staff member with no contract yet creates it with the button above; "Contract" has nothing to show until then. */}
-          {!(staff && contract === null) && <Button onClick={() => navigate(contractPage)}>{t('projectDetail.contract')}</Button>}
+          {!(staff && (contract === null || stage?.to === 'contract')) && <Button onClick={() => navigate(contractPage)}>{t('projectDetail.contract')}</Button>}
         </>}
       />
       {staff && project.status === 'DRAFT' && project.apartment === null && contract === null && <p className="-mt-4 mb-5 text-right text-xs text-slate-500">{t('projectDetail.createContractLocked')}</p>}
@@ -217,7 +230,7 @@ export function ProjectDetail() {
       )}
 
       {/* after the homeowner accepts the quotation: Lead prepares the package, staff and members follow it */}
-      {quoting && <HandoverCard className="mb-5" project={project} role={role} projectRole={projectRole} onChanged={() => void load()} />}
+      {quoting && <HandoverCard className="mb-5" project={project} role={role} projectRole={projectRole} onChanged={() => void load()} onStage={setQuoteStage} />}
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         {/* a new project has no home until the site survey is confirmed: the survey takes the Home card's place */}

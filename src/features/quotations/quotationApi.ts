@@ -101,6 +101,8 @@ export const quotationApi = {
   get: (id: string) => apiRequest<Quotation>(`/quotations/${id}`),
   /** Staff in charge / admin, DRAFT only. `null` clears it: sending then sets today + 14 days. */
   updateValidUntil: (id: string, validUntil: string | null) => apiRequest<Quotation>(`/quotations/${id}`, json('PATCH', { validUntil })),
+  /** Staff in charge / admin: new expiry for a SENT quotation, also after it expired. Prices stay; the homeowner is emailed. */
+  extend: (id: string, validUntil: string) => apiRequest<Quotation>(`/quotations/${id}/extension`, json('POST', { validUntil })),
   send: (id: string) => apiRequest<Quotation>(`/quotations/${id}/sending`, json('POST')),
   accept: (id: string) => apiRequest<Quotation>(`/quotations/${id}/acceptance`, json('POST')),
   /** SENT → CHANGES_REQUESTED; the approved 3D version reopens and the project goes back to PRODUCT_SELECTION. */

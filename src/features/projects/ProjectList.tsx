@@ -10,6 +10,7 @@ import { canOpenWorkspace, getProjects, isPreparing, projectApi } from './projec
 import type { Project, ProjectStatus } from './projectApi';
 import { GreetingLine, ProjectCards } from './ProjectCards';
 import { awaitingCount, draftNote, isClosed, knownVersion, needsAction, nextFor, useConceptGates, useFloorCounts, useLatestVersions, versionUnknown } from './projectView';
+import { useHomeownerStages } from './useHomeownerStages';
 import { MiniSteps } from './ProjectStepper';
 
 type ListRole = 'staff' | 'admin' | 'designer' | 'homeowner';
@@ -139,6 +140,7 @@ export function ProjectList() {
   const { latest, ready, retry, retryAll } = useLatestVersions(cardItems, role === 'designer' ? 'designer' : 'homeowner');
   const cardFloors = useFloorCounts(cardItems);
   const gate = useConceptGates(cardItems, latest);
+  const stage = useHomeownerStages(role === 'homeowner' ? items : null, latest);
 
   const open = (p: Project) => {
     if (role === 'designer') {
@@ -227,7 +229,8 @@ export function ProjectList() {
 
   if (cards) {
     const loading = !items && !error;
-    const needs = (projects: Project[]) => projects.filter((p) => needsAction(role, p, latest(p.id), gate(p.id))).length;
+    const needs = (projects: Project[]) => projects.filter((p) => needsAction(role, p, latest(p.id), gate(p.id), stage(p))).length;
+    const counting = loading || !ready || all.some((p) => stage(p) === undefined);
     const designerActionItems = all.filter((p) => needsAction('designer', p, latest(p.id), gate(p.id)))
       .sort((a, b) => Number(awaitingCount(b, latest(b.id)) > 0) - Number(awaitingCount(a, latest(a.id)) > 0)
         || (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt)).slice(0, 8);
@@ -257,7 +260,7 @@ export function ProjectList() {
         {/* on a failed load, show only the error: no greeting count and no stat tiles reading 0 */}
         <PageHeader title={t(`projects.title.${role}`)} secondary={!error && filters}
           description={error ? t(`projects.description.${role}`) : <GreetingLine name={getCurrentUser()?.name} count={needs(all)} replies={all.reduce((n, p) => n + awaitingCount(p, latest(p.id)), 0)}
-            draftNote={draftNote(all.flatMap((p) => knownVersion(latest(p.id))?.draftRooms ?? []))} unknown={all.filter((p) => !isClosed(p.status) && versionUnknown(latest(p.id))).length} onRetryAll={() => retryAll(all.filter((p) => !isClosed(p.status)).map((p) => p.id))} loading={loading || !ready} />} />
+            draftNote={draftNote(all.flatMap((p) => knownVersion(latest(p.id))?.draftRooms ?? []))} unknown={all.filter((p) => !isClosed(p.status) && versionUnknown(latest(p.id))).length} onRetryAll={() => retryAll(all.filter((p) => !isClosed(p.status)).map((p) => p.id))} loading={counting} />} />
         {role === 'designer' && !error && <section aria-labelledby="designer-today-title" className="mb-6 space-y-4">
           <div className="flex items-center gap-2"><ClipboardList aria-hidden className="h-5 w-5 text-brand-text" /><h2 id="designer-today-title" className="text-lg font-bold text-ink">{t('staffUx.today.designerTitle')}</h2></div>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{designerStats.map((item) => <StatCard key={item.key} label={item.label} value={item.value} loading={loading || (item.key === 'action' && !ready)} icon={item.icon} iconTone={item.tone} />)}</div>
@@ -270,7 +273,7 @@ export function ProjectList() {
               })}</ul> : <p className="text-sm text-slate-600">{t('staffUx.today.designerDone')}</p>}
           </div>
         </section>}
-        <ProjectCards role={role} projects={items && filtered} latest={latest} gate={gate} floors={cardFloors} error={error} onRetry={load}
+        <ProjectCards role={role} projects={items && filtered} latest={latest} gate={gate} stage={stage} floors={cardFloors} error={error} onRetry={load}
           filteredOut={filteredOut} onClearFilters={clearFilters}
           onWorkspace={(p) => navigate(`/projects/${p.id}/workspace`)}
           onDetails={(p) => navigate(`/${role === 'designer' ? 'designer' : 'homeowner'}/projects/${p.id}`)}

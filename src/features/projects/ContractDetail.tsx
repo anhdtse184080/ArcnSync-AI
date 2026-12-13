@@ -12,7 +12,7 @@ import {
   Undo2,
   Upload,
 } from 'lucide-react';
-import { t } from '@/i18n';
+import { formatDateTime, t } from '@/i18n';
 import { Header } from '@/components/layout';
 import { ApiError, getCurrentUser, logout } from '@/services/authService';
 import type { UserRole } from '@/types/role';
@@ -542,9 +542,11 @@ export const ContractDetail: React.FC = () => {
   // ---------------------------------------------------------------------
 
   const { status, esignStatus } = contract;
-  const showMilestones = status === 'ACTIVE' && esignStatus === 'SIGNED';
+  const isSigned = status === 'ACTIVE' && esignStatus === 'SIGNED';
+  // The payment schedule is part of what was sent: both sides can read it again before and after signing.
+  const showMilestones = isSigned || status === 'COMPLETED' || (status === 'DRAFT' && esignStatus === 'AWAITING_CUSTOMER');
   // Payments only exist once the contract is active; a completed contract keeps its history.
-  const showTransactions = role !== 'designer' && (showMilestones || status === 'COMPLETED');
+  const showTransactions = role !== 'designer' && (isSigned || status === 'COMPLETED');
   const canDownloadSignedFile = esignStatus === 'SIGNED' || contract.signedFile !== null;
   const cooldownLeft = Math.max(0, Math.ceil((otpCooldownUntil - now) / 1000));
   const otpSecondsLeft = otpExpiresAt === null ? null : Math.max(0, Math.ceil((otpExpiresAt - now) / 1000));
@@ -718,17 +720,34 @@ export const ContractDetail: React.FC = () => {
       )}
 
       {/* ---- DRAFT + AWAITING_CUSTOMER ---- */}
-      {status === 'DRAFT' && esignStatus === 'AWAITING_CUSTOMER' && isStaff && (
+      {status === 'DRAFT' && esignStatus === 'AWAITING_CUSTOMER' && (isStaff || role === 'admin') && (
         <section className="mb-6 rounded-2xl border border-line bg-surface p-6">
-          <h2 className="mb-4 text-sm font-bold text-ink">Actions</h2>
-          <button
-            type="button"
-            disabled={actionBusy}
-            onClick={() => setConfirmRecall(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-sand-50 disabled:opacity-50"
-          >
-            <Undo2 size={14} /> {t('contractPage.recallButton')}
-          </button>
+          <h2 className="text-sm font-bold text-ink">{t('contractPage.sentTitle')}</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            {contract.esignSentAt && t('contractPage.sentAt', { date: formatDateTime(contract.esignSentAt) })}
+            {isStaff && <> {t('contractPage.sentLocked')}</>}
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={actionBusy || !contract.unsignedFile}
+              title={contract.unsignedFile ? contract.unsignedFile.fileName : t('contractPage.noPdfYet')}
+              onClick={() => void handleView(contract.id)}
+              className="inline-flex items-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white transition hover:bg-brand-hover disabled:opacity-50"
+            >
+              <FileText size={14} /> {t('contractPage.viewPdf')}
+            </button>
+            {isStaff && (
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => setConfirmRecall(true)}
+                className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-sand-50 disabled:opacity-50"
+              >
+                <Undo2 size={14} /> {t('contractPage.recallButton')}
+              </button>
+            )}
+          </div>
         </section>
       )}
 
@@ -807,7 +826,16 @@ export const ContractDetail: React.FC = () => {
 
       {/* ---- ACTIVE + SIGNED: cả hai bên tải file đã ký + bảng milestones ---- */}
       {canDownloadSignedFile && (status === 'ACTIVE' || status === 'COMPLETED') && (
-        <section className="mb-6 rounded-2xl border border-line bg-surface p-6">
+        <section className="mb-6 flex flex-wrap gap-3 rounded-2xl border border-line bg-surface p-6">
+          <button
+            type="button"
+            disabled={actionBusy || !(contract.unsignedFile || contract.signedFile)}
+            title={contract.unsignedFile || contract.signedFile ? undefined : t('contractPage.noPdfYet')}
+            onClick={() => void handleView(contract.id)}
+            className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-sand-50 disabled:opacity-50"
+          >
+            <FileText size={14} /> {t('contractPage.viewSignedPdf')}
+          </button>
           <button
             type="button"
             disabled={actionBusy || !(contract.unsignedFile || contract.signedFile)}
@@ -838,7 +866,7 @@ export const ContractDetail: React.FC = () => {
                 {contract.milestones.map((m) => (
                   <tr key={m.id}>
                     <td className="px-3 py-3 font-semibold text-ink">{m.name}</td>
-                    <td className="px-3 py-3 text-slate-600">{m.stageType}</td>
+                    <td className="px-3 py-3 text-slate-600">{t(`newContract.stageType.${m.stageType}`)}</td>
                     <td className="px-3 py-3 font-semibold text-ink">{formatVnd(m.amount)}</td>
                     <td className="px-3 py-3">
                       <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${MILESTONE_STATUS_BADGE[m.status]}`}>

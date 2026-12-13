@@ -30,27 +30,31 @@ export function ConfirmDialog({ title, body, confirm, danger, onConfirm, onClose
   );
 }
 
-/** Staff sets the draft's expiry (the only field the backend lets them change). Empty = today + 14 days when sent. */
-export function ValidUntilDialog({ initial, onSubmit, onClose }: {
-  initial: string | null; onSubmit: (validUntil: string | null) => Promise<void>; onClose: () => void;
+/**
+ * Staff sets the draft's expiry (the only field the backend lets them change). Empty = today + 14 days when sent.
+ * extend: new expiry for a sent quotation that expired; a date is required, today + 14 days is suggested.
+ */
+export function ValidUntilDialog({ initial, extend = false, onSubmit, onClose }: {
+  initial: string | null; extend?: boolean; onSubmit: (validUntil: string | null) => Promise<void>; onClose: () => void;
 }) {
-  const [value, setValue] = useState(initial ?? '');
+  const [value, setValue] = useState(() => (extend ? new Date(Date.parse(todayVn()) + 14 * 86_400_000).toISOString().slice(0, 10) : initial ?? ''));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const today = todayVn();
   const invalid = value !== '' && value < today;
+  const blocked = invalid || (extend && !value);
   const submit = async () => {
-    if (invalid) return;
+    if (blocked) return;
     setBusy(true); setError('');
     try { await onSubmit(value || null); onClose(); } catch (e) { setError(errorText(e)); setBusy(false); }
   };
   return (
-    <Modal title={t('quotation.editValidUntil')} size="md" onClose={onClose} footer={<>
+    <Modal title={t(extend ? 'quotation.extend' : 'quotation.editValidUntil')} size="md" onClose={onClose} footer={<>
       <Button onClick={onClose}>{t('common.cancel')}</Button>
-      <Button variant="primary" loading={busy} disabled={invalid} onClick={submit}>{t('common.save')}</Button>
+      <Button variant="primary" loading={busy} disabled={blocked} onClick={submit}>{t(extend ? 'quotation.extend' : 'common.save')}</Button>
     </>}>
       <div className="space-y-4">
-        <Field label={t('quotation.validUntilField')} hint={t('quotation.validUntilHint')} optional error={invalid ? t('errors.QUOTATION_VALID_UNTIL_PAST') : undefined}>
+        <Field label={t('quotation.validUntilField')} hint={t(extend ? 'quotation.extendHint' : 'quotation.validUntilHint')} optional={!extend} error={invalid ? t('errors.QUOTATION_VALID_UNTIL_PAST') : undefined}>
           {(p) => <Input {...p} type="date" min={today} value={value} invalid={invalid} onChange={(e) => setValue(e.target.value)} className="w-48" />}
         </Field>
         {error && <ErrorState message={error} />}

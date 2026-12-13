@@ -19,7 +19,7 @@ const routes = [
   { path: '/settings', allowed: ['homeowner', 'staff', 'designer', 'supplier', 'admin'] },
 ] as const;
 const roles: TestRole[] = ['homeowner', 'staff', 'designer', 'supplier', 'admin'];
-const defaultPath: Record<TestRole, string> = { homeowner: '/', staff: '/', designer: '/', supplier: '/', admin: '/admin-dashboard' };
+const defaultPath: Record<TestRole, string> = { homeowner: '/homeowner/projects', staff: '/staff/projects', designer: '/designer/projects', supplier: '/supplier-dashboard', admin: '/admin-dashboard' };
 
 test('unauthenticated visitors are redirected from every protected route', async ({ page }) => {
   page.setDefaultNavigationTimeout(30_000);

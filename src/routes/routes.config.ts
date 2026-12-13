@@ -1,3 +1,4 @@
+import { ROLE_CONFIG } from '@/types/role';
 import type { UserRole } from '@/types/role';
 
 export interface RouteConfig {
@@ -10,16 +11,13 @@ export const ROUTES = {
   HOME: '/',
   LOGIN: '/login',
   SIGNUP: '/signup',
-
-  // Admin is the only role with its own landing page
-  ADMIN_DASHBOARD: '/admin-dashboard',
 } as const;
 
-// Default destination after login: the shared homepage for everyone, except admin who goes to the dashboard.
+// Where a role goes when a page is not for it: the same page as after login (types/role.ts).
 export const DEFAULT_ROLE_REDIRECT: Record<UserRole, string> = {
-  homeowner: ROUTES.HOME,
-  staff: ROUTES.HOME,
-  designer: ROUTES.HOME,
-  supplier: ROUTES.HOME,
-  admin: ROUTES.ADMIN_DASHBOARD,
+  homeowner: ROLE_CONFIG.homeowner.defaultPath,
+  staff: ROLE_CONFIG.staff.defaultPath,
+  designer: ROLE_CONFIG.designer.defaultPath,
+  supplier: ROLE_CONFIG.supplier.defaultPath,
+  admin: ROLE_CONFIG.admin.defaultPath,
 };

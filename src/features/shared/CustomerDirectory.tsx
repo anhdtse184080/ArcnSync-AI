@@ -11,7 +11,7 @@ function customerSearchError(error: unknown): string {
     if (error.status === 400 || error.status === 422) return 'The customer search was rejected. Check the email address and try again.';
     if (error.status === 401) return 'Your session has expired. Please sign in again.';
     if (error.status === 403) return 'You do not have permission to search customers.';
-    if (error.status === 404) return 'The customer search endpoint was not found.';
+    if (error.status === 404) return 'Customer search is not available right now.';
     if (error.status >= 500) return 'The server encountered an error. Please try again later.';
   }
   return 'Could not search customers. Please try again.';

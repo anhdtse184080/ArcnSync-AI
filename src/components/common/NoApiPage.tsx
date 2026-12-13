@@ -17,7 +17,7 @@ export const NoApiPage: React.FC<NoApiPageProps> = ({ role, title }) => {
       <main className="mx-auto flex w-full max-w-[1440px] flex-1 items-center justify-center px-6 py-12 lg:px-12">
         <section className="w-full max-w-2xl rounded-2xl border border-line bg-surface p-10 text-center shadow-sm">
           <p className="text-sm font-semibold text-slate-500">{title}</p>
-          <h1 className="mt-3 text-2xl font-bold text-ink">Trống - chưa có API</h1>
+          <h1 className="mt-3 text-2xl font-bold text-ink">This page is not available yet</h1>
         </section>
       </main>
     </div>
