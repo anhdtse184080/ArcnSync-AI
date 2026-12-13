@@ -1,0 +1,147 @@
+import type { DiffKind } from './logic';
+import { getRoomBoundary, pointInLoop } from './rooms.ts';
+import type { DesignElement, Pt, SceneJson, VersionComparison } from './types';
+
+/** Moves under this (mm) are noise from re-drawing, not a change worth an arrow. */
+export const MOVE_MIN_MM = 5;
+/** Turns under this (degrees) are noise too. */
+const TURN_MIN_DEG = 0.5;
+
+/** One numbered change between two versions of a floor: what the plan draws and the change list shows. */
+export interface ChangeMark {
+  /** 1, 2, 3… in reading order (top-left first), the same number on both halves and in the list. */
+  n: number;
+  kind: DiffKind;
+  /** A move with no real shift that only turned. Drawn with an arc instead of an arrow. */
+  turnedOnly: boolean;
+  /** Item id on the left (older) version, when it exists there. */
+  fromId: string | null;
+  /** Item id on the right (newer) version, when it exists there. */
+  toId: string | null;
+  name: string;
+  room: string | null;
+  /** Where the item is now (or was, when removed), DXF metres. */
+  at: { x: number; y: number };
+  /** Where it was, for a move. */
+  from: { x: number; y: number } | null;
+  /** Shift in mm, rounded; 0 when under MOVE_MIN_MM. */
+  dx: number;
+  dy: number;
+  /** Turn in degrees, -180..180, 0 when none. */
+  turn: number;
+  /** Rotation before and after (degrees), for drawing the turn. */
+  rotFrom: number;
+  rotTo: number;
+  /** Footprint before → after (mm), when it changed. */
+  size: { from: [number, number]; to: [number, number] } | null;
+  /** Product before → after (Products stage), when it changed. */
+  product: { from: string | null; to: string | null } | null;
+  /** Footprint of the item now, metres, for the arc radius. */
+  radius: number;
+}
+
+const turnOf = (a: number, b: number) => {
+  let d = ((b - a) % 360 + 540) % 360 - 180;
+  if (Math.abs(d) < TURN_MIN_DEG) d = 0;
+  return Math.round(d * 10) / 10;
+};
+
+/** Name of the room a point is in, or null. */
+export function roomAt(scene: SceneJson, p: { x: number; y: number }): string | null {
+  for (const r of scene.rooms) {
+    const loop = getRoomBoundary(scene, r);
+    if (loop && pointInLoop([p.x, p.y] as Pt, loop)) return r.name;
+  }
+  return null;
+}
+
+/**
+ * The backend comparison turned into numbered marks with positions: arrows for moves (ΔX / ΔY in mm), arcs for turns,
+ * old → new product for swaps. Items are found by id in the two versions' element lists; a row whose item is missing
+ * there (another floor) is left out.
+ */
+export function changeMarks(diff: VersionComparison, a: DesignElement[], b: DesignElement[], scene: SceneJson): ChangeMark[] {
+  const byA = new Map(a.map((e) => [e.id, e])), byB = new Map(b.map((e) => [e.id, e]));
+  const out: Omit<ChangeMark, 'n'>[] = [];
+  const base = (kind: DiffKind, from: DesignElement | undefined, to: DesignElement | undefined): Omit<ChangeMark, 'n'> | null => {
+    const e = to ?? from;
+    if (!e) return null;
+    const at = { x: e.position.x, y: e.position.y };
+    return {
+      kind, turnedOnly: false, fromId: from?.id ?? null, toId: to?.id ?? null, name: e.name, room: roomAt(scene, at), at, from: null,
+      dx: 0, dy: 0, turn: 0, rotFrom: from?.position.rotation_deg ?? e.position.rotation_deg, rotTo: e.position.rotation_deg,
+      size: from && to && (from.width_mm !== to.width_mm || from.depth_mm !== to.depth_mm) ? { from: [from.width_mm, from.depth_mm], to: [to.width_mm, to.depth_mm] } : null,
+      product: from && to && (from.product?.id ?? null) !== (to.product?.id ?? null) ? { from: from.product?.name ?? null, to: to.product?.name ?? null } : null,
+      radius: Math.max(e.width_mm, e.depth_mm) / 2000,
+    };
+  };
+  for (const r of diff.added) { const m = base('added', undefined, byB.get(r.id)); if (m) out.push(m); }
+  for (const r of diff.removed) { const m = base('removed', byA.get(r.id), undefined); if (m) out.push(m); }
+  for (const r of diff.moved) {
+    const f = byA.get(r.from.id), to = byB.get(r.to.id);
+    const m = base('moved', f, to);
+    if (!m || !f || !to) continue;
+    const dx = Math.round((to.position.x - f.position.x) * 1000), dy = Math.round((to.position.y - f.position.y) * 1000);
+    const shifted = Math.hypot(dx, dy) >= MOVE_MIN_MM;
+    m.dx = shifted ? dx : 0;
+    m.dy = shifted ? dy : 0;
+    m.turn = turnOf(f.position.rotation_deg, to.position.rotation_deg);
+    m.from = shifted ? { x: f.position.x, y: f.position.y } : null;
+    m.turnedOnly = !shifted && m.turn !== 0;
+    out.push(m);
+  }
+  for (const r of diff.replaced) { const m = base('replaced', byA.get(r.from.id), byB.get(r.to.id)); if (m) out.push(m); }
+  for (const r of diff.overrides_changed) {
+    // the same item can be moved and changed at once: one mark per item, the move wins
+    if (out.some((o) => o.toId === r.to.id)) continue;
+    const m = base('changed', byA.get(r.from.id), byB.get(r.to.id));
+    if (m) out.push(m);
+  }
+  // reading order: top to bottom, then left to right, in rows of half a metre
+  out.sort((p, q) => Math.round(q.at.y * 2) - Math.round(p.at.y * 2) || p.at.x - q.at.x);
+  return out.map((m, i) => ({ ...m, n: i + 1 }));
+}
+
+const signed = (v: number) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0');
+/** "ΔX +320 · ΔY −150 mm", or '' when it did not shift. */
+export const shiftText = (m: Pick<ChangeMark, 'dx' | 'dy'>) => (m.dx || m.dy ? `ΔX ${signed(m.dx)} · ΔY ${signed(m.dy)} mm` : '');
+/** "+90°" (counter-clockwise), "180°" (no way round is shorter), or '' when it did not turn. */
+export const turnText = (m: Pick<ChangeMark, 'turn'>) => (!m.turn ? '' : Math.abs(m.turn) === 180 ? '180°' : `${signed(m.turn)}°`);
+
+const csvCell = (v: string | number | null) => {
+  const s = v == null ? '' : String(v);
+  return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+const mm = (v: number | undefined) => (v == null ? '' : Math.round(v * 1000));
+
+/** The change list as CSV (UTF-8 with BOM, so Excel reads accents): one row per mark, coordinates in mm. */
+export function changesCsv(marks: ChangeMark[], kindLabel: (k: DiffKind) => string): string {
+  const head = ['#', 'Change', 'Item', 'Room', 'Old X (mm)', 'Old Y (mm)', 'New X (mm)', 'New Y (mm)', 'ΔX (mm)', 'ΔY (mm)', 'Turn (°)', 'Old size (mm)', 'New size (mm)', 'Old product', 'New product'];
+  const rows = marks.map((m) => {
+    const old = m.from ?? (m.kind === 'added' ? null : m.at);
+    const now = m.kind === 'removed' ? null : m.at;
+    return [m.n, kindLabel(m.kind), m.name, m.room, mm(old?.x), mm(old?.y), mm(now?.x), mm(now?.y), m.dx || '', m.dy || '', m.turn || '',
+      m.size ? m.size.from.join('×') : '', m.size ? m.size.to.join('×') : '', m.product?.from ?? '', m.product?.to ?? ''];
+  });
+  return '﻿' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+
+/** A change as the 3D view draws it: on the floor of the version on the right, positions in DXF metres. */
+export interface Change3D {
+  n: number;
+  color: string;
+  /** Item on the right outlined in the change's colour (null: removed). */
+  toId: string | null;
+  at: { x: number; y: number };
+  /** Old place of a move: arrow on the floor from there. */
+  from: { x: number; y: number } | null;
+  /** Turn, degrees: arc on the floor around the item. r: metres. */
+  turn: { from: number; to: number; r: number } | null;
+  /** Old footprint (removed or moved): a faint block where the item was. h: metres. */
+  ghost: { x: number; y: number; rot: number; w: number; d: number; h: number } | null;
+  /** Height of the item (metres): the floating label sits over it. */
+  h: number;
+  /** Floating text after the number: ΔX / ΔY, the turn, old → new product. */
+  label: string;
+  active: boolean;
+}

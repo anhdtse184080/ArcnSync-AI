@@ -1,0 +1,46 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { changeMarks, changesCsv, shiftText, turnText } from './compareMarks.ts';
+import type { DesignElement, SceneJson, VersionComparison } from './types.ts';
+
+const el = (id: string, x: number, y: number, rot = 0, extra: Partial<DesignElement> = {}) =>
+  ({ id, floor_id: 'f', name: `Item ${id}`, position: { x, y, rotation_deg: rot }, width_mm: 450, depth_mm: 450, product: null, ...extra }) as DesignElement;
+const ref = (e: DesignElement) => ({ id: e.id, floor_id: 'f', dxf_handle: null, name: e.name });
+const scene = { rooms: [{ name: 'Kitchen', area: 9, label: [1.5, 1.5], boundary: [[0, 0], [3, 0], [3, 3], [0, 3]] }], walls: [] } as unknown as SceneJson;
+const diff = (p: Partial<VersionComparison>): VersionComparison =>
+  ({ from: { id: 'a', label: 'a' }, to: { id: 'b', label: 'b' }, added: [], removed: [], moved: [], replaced: [], overrides_changed: [], walls_changed: false, openings_changed: false, totals: null, ...p });
+
+test('change marks: shift in mm, turn, room, numbering top to bottom', () => {
+  const a1 = el('a1', 1, 1), b1 = el('b1', 1.32, 0.85);
+  const a2 = el('a2', 2, 2.5, 0), b2 = el('b2', 2.002, 2.5, 90);
+  const gone = el('a3', 5, 5);
+  const marks = changeMarks(diff({ moved: [{ from: ref(a1), to: ref(b1), distance: 0.35, rotation_deg: 0 }, { from: ref(a2), to: ref(b2), distance: 0, rotation_deg: 90 }], removed: [ref(gone)] }),
+    [a1, a2, gone], [b1, b2], scene);
+  assert.deepEqual(marks.map((m) => [m.n, m.fromId, m.kind]), [[1, 'a3', 'removed'], [2, 'a2', 'moved'], [3, 'a1', 'moved']]);
+  const [removed, turned, moved] = marks;
+  assert.equal(removed.room, null);
+  assert.deepEqual([moved.dx, moved.dy, moved.turn, moved.room], [320, -150, 0, 'Kitchen']);
+  assert.equal(shiftText(moved), 'ΔX +320 · ΔY −150 mm');
+  // 2 mm is noise: a turn only, drawn with an arc and no arrow
+  assert.deepEqual([turned.dx, turned.dy, turned.turn, turned.turnedOnly, turned.from], [0, 0, 90, true, null]);
+  assert.equal(turnText(turned), '+90°');
+  assert.equal(turnText({ turn: -180 }), '180°');
+});
+
+test('change marks: swapped product and resize; a moved item is not listed twice', () => {
+  const a = el('a', 1, 1, 0, { product: { id: 'p1', name: 'Oak chair' } as never });
+  const b = el('b', 1, 1, 350, { product: { id: 'p2', name: 'Ash chair' } as never, width_mm: 500 });
+  const m = changeMarks(diff({ replaced: [{ from: ref(a), to: ref(b) }], overrides_changed: [{ from: ref(a), to: ref(b) }] }), [a], [b], scene);
+  assert.equal(m.length, 1);
+  assert.deepEqual(m[0].product, { from: 'Oak chair', to: 'Ash chair' });
+  assert.deepEqual(m[0].size, { from: [450, 450], to: [500, 450] });
+});
+
+test('change list csv: BOM, header, quoted cells', () => {
+  const a = el('a', 1, 1), b = el('b', 1.5, 1, 0, { name: 'Sofa, 3 seats' });
+  const csv = changesCsv(changeMarks(diff({ moved: [{ from: ref(a), to: ref(b), distance: 0.5, rotation_deg: 0 }] }), [a], [b], scene), (k) => k);
+  const lines = csv.slice(1).trim().split('\r\n');
+  assert.equal(csv[0], '﻿');
+  assert.equal(lines.length, 2);
+  assert.equal(lines[1], '1,moved,"Sofa, 3 seats",Kitchen,1000,1000,1500,1000,500,,,,,,');
+});

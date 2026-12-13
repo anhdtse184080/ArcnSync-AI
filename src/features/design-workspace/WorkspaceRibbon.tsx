@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
-import { Armchair, ChevronDown, GitCompare, Hand, House, Lamp, Layers, MapPin, Moon, Rotate3d, Scan, Users } from 'lucide-react';
+import { Armchair, Box, ChevronDown, GitCompare, Hand, House, Lamp, Layers, MapPin, Moon, Rotate3d, Scan, Sparkles, Users } from 'lucide-react';
 import { StatusChip } from '@/components/ui';
 import { t } from '@/i18n';
 import { Dropdown, menuItem } from './WorkspaceBar';
@@ -34,7 +34,7 @@ interface Props {
   /** Furniture and lights layers (2D and 3D, view only). Lights on turns furniture on too. */
   layers: { furniture: boolean; lights: boolean; onFurniture: (v: boolean) => void; onLights: (v: boolean) => void };
   /** Night view and ceiling (3D, remembered for the tab). */
-  scene?: { night: boolean; ceiling: boolean; ceilingOff: boolean; onNight: () => void; onCeiling: () => void } | null;
+  scene?: { night: boolean; ceiling: boolean; ceilingOff: boolean; onNight: () => void; onCeiling: () => void; highQuality: boolean; onQuality: () => void; overview: boolean; onOverview: () => void } | null;
   /** Comment mode (shortcut C): clicks on the drawing open a comment box. null = viewer can't comment. */
   comment: { on: boolean; toggle: () => void } | null;
   /** "Show designers": who is in charge of each room, as chips on the 2D plan and a legend (2D only). null = hidden. */
@@ -128,6 +128,10 @@ export function WorkspaceRibbon({ plan, has3d, mode, onMode, nav, onNav, house, 
             pressed={scene.ceiling} disabled={in2d || scene.ceilingOff} onClick={scene.onCeiling}>
             <House aria-hidden className={icon} />
           </Tool>
+          <Tool label={t('ws.overview')} title={in2d ? offIn(t('ws.overview'), only3d) : t('ws.overviewHint')}
+            pressed={scene.overview} disabled={in2d} onClick={scene.onOverview}><Box aria-hidden className={icon} /></Tool>
+          <Tool label={t('ws.quality')} title={in2d ? offIn(t('ws.quality'), only3d) : t(scene.highQuality ? 'ws.qualityHighHint' : 'ws.qualityLowHint')}
+            pressed={scene.highQuality} disabled={in2d} onClick={scene.onQuality}><Sparkles aria-hidden className={icon} /></Tool>
         </>}
       </Group>
     ),

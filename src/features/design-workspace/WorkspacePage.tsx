@@ -23,6 +23,8 @@ import { frame, NO_INSETS, sameInsets, ZOOM_IN, ZOOM_OUT } from './view';
 import type { Insets } from './view';
 import type { ClickPoint, Layers, Pin, Plan2DHandle, ViewBox } from './Plan2D';
 import { LazyScene3D } from './LazyScene3D';
+import { readQuality, saveQuality } from './renderQuality';
+import { lookOf } from './interiorFinish';
 import type { NavMode, Scene3DHandle } from './Scene3D';
 import { ItemPanel } from './ItemPanel';
 import { CatalogDrawer } from './CatalogDrawer';
@@ -72,7 +74,7 @@ const hideLights = (list: DesignElement[], show: boolean) => {
 
 /** Lights and Ceiling: remembered for this browser tab, never stored with the version. */
 const SCENE_KEY = 'workspace.scene3d';
-const SCENE_DEFAULT = { lights: false, ceiling: false };
+const SCENE_DEFAULT = { lights: false, ceiling: false, overview: false };
 function readScene() {
   try { return { ...SCENE_DEFAULT, ...JSON.parse(sessionStorage.getItem(SCENE_KEY) ?? '{}') } as typeof SCENE_DEFAULT; } catch { return SCENE_DEFAULT; }
 }
@@ -393,6 +395,9 @@ export function WorkspacePage() {
   const sceneRef = useRef<Scene3DHandle>(null);
   const planRef = useRef<Plan2DHandle>(null);
   const [scene3d, setScene3d] = useState(readScene);
+  /** 3D render quality: remembered for this browser (it depends on the machine, not the project). */
+  const [quality, setQuality] = useState(readQuality);
+  useEffect(() => { saveQuality(quality); }, [quality]);
   /** 3D whole house: every floor stacked; cutAbove = highest level drawn (null = all). Not saved. */
   const [allFloors, setAllFloors] = useState(false);
   const [cutAbove, setCutAbove] = useState<number | null>(null);
@@ -401,6 +406,8 @@ export function WorkspacePage() {
   }, [scene3d]);
   /** Compare the version with the result of Merge & save. Not in the URL: that result is not a version yet. */
   const [mergeCompare, setMergeCompare] = useState(false);
+  /** Compare was opened from the 3D view: it starts on its 3D view. */
+  const [compare3d, setCompare3d] = useState(false);
   const keys = useRef({ overlay: false, comparing: false, drawer: false, in3d: false });
   useEffect(() => { keys.current = { overlay: !!(quick || hint), comparing: (!!compareParam || mergeCompare) && tab === '2d', drawer: !!drawer && narrow, in3d: tab === '3d' }; });
   const zoomCanvas = useCallback((k: number) => (keys.current.in3d ? sceneRef.current : planRef.current)?.zoomBy(k), []);
@@ -889,6 +896,8 @@ export function WorkspacePage() {
   const startCompare = (id: string) => {
     if (holdQuick()) return;
     patchCanvas({ commentMode: false, quick: null, hint: null });
+    // from the 3D view, Compare opens on its 3D view; the 2D plan is one click away in the change list
+    if (!compareParam) setCompare3d(tab === '3d');
     setTab('2d');
     setMergeCompare(false);
     setCompareParam(id);
@@ -1621,7 +1630,9 @@ export function WorkspacePage() {
                     layers={{ furniture: showFurniture, lights: showLights, onFurniture: setShowFurniture, onLights: setShowLights }}
                     scene={isRender ? {
                       night: scene3d.lights, ceiling: scene3d.ceiling, ceilingOff: houseOn,
-                      onNight: () => setScene3d((s) => ({ ...s, lights: !s.lights })), onCeiling: () => setScene3d((s) => ({ ...s, ceiling: !s.ceiling })),
+                      onNight: () => setScene3d((s) => ({ ...s, lights: !s.lights })), onCeiling: () => setScene3d((s) => ({ ...s, ceiling: !s.ceiling, overview: s.ceiling ? s.overview : false })),
+                      overview: scene3d.overview, onOverview: () => setScene3d((s) => ({ ...s, overview: !s.overview, ceiling: s.overview ? s.ceiling : false })),
+                      highQuality: quality === 'high', onQuality: () => setQuality((q) => (q === 'high' ? 'low' : 'high')),
                     } : null}
                     comment={canComment && !compareOn && !mergeCompareOn ? { on: commenting, toggle: toggleCommentMode } : null}
                     designers={roomTeam.byRoom.size > 0 ? { on: showDesigners, toggle: () => { setShowDesigners((v) => !v); setLegendDesigner(null); } } : null}
@@ -1722,11 +1733,17 @@ export function WorkspacePage() {
                       onPick: (id) => { if (isAddedItem(id)) return; patchCanvas({ selEl: id, selComment: null }); setRightTab('item'); setPanelTab('details'); setDrawer('right'); },
                     }} />
                 ) : compareOn && compareTarget ? (
-                  <ComparePanel planRef={planRef} role={viewer.role} names={labels} fromId={compareTarget.id} toId={version.id} floorId={floorId} layers={layers} view={view2d} onViewChange={setView2d} topInset={Math.max(12, fitInsets.top - 4)} />
+                  <ComparePanel planRef={planRef} role={viewer.role} names={labels} fromId={compareTarget.id} toId={version.id} floorId={floorId} layers={layers} view={view2d} onViewChange={setView2d} topInset={Math.max(12, fitInsets.top - 4)}
+                    initialMode={compare3d ? '3d' : '2d'}
+                    scene3d={({ version: v, floorId: fid, changes, sceneRef }) => (
+                      <LazyScene3D ref={(h) => { sceneRef.current = h; }} floors={v.floors} elements={showFurniture ? hideLights(v.elements, showLights) : NO_ELEMENTS}
+                        floorId={fid} selectedId={null} changes={changes} onPick={() => undefined}
+                        fileName={`${project.code} ${v.label}`} navMode={nav} lights={scene3d.lights} ceiling={false} quality={quality} look={lookOf(project.preferredStyle?.name)} overview={scene3d.overview} />
+                    )} />
                 ) : tab === '3d' ? (
                   <LazyScene3D ref={sceneRef} floors={version.floors} elements={showFurniture ? hideLights(aiPreview ? withPatches(elements, aiPreview.patches) : elements, showLights) : NO_ELEMENTS}
                     floorId={floorId} selectedId={selEl} highlightIds={aiMarks} onPick={clickElement}
-                    fileName={`${project.code} ${version.label}`} navMode={nav} lights={scene3d.lights} ceiling={scene3d.ceiling}
+                    fileName={`${project.code} ${version.label}`} navMode={nav} lights={scene3d.lights} ceiling={scene3d.ceiling} quality={quality} look={lookOf(project.preferredStyle?.name)} overview={scene3d.overview && !houseOn}
                     room={room ? { key: room.key, center: roomCenter()!, boundary: room.boundary } : null} dimmed={dimmed}
                     allFloors={houseOn} cutAbove={houseOn ? cutAbove : null}
                     onExportError={() => setDialog({ kind: 'notice', title: t('workspace.errorTitle'), body: t('scene.glbFailed') })} />

@@ -32,13 +32,15 @@ interface Props {
   /** màu Compare theo id món */
   highlight?: Record<string, DiffKind>;
   /** Toạ độ (mét, DXF) cần đưa vào giữa khung; key đổi thì khung cuộn tới. */
-  focus?: { key: string; x: number; y: number } | null;
+  focus?: { key: string; x: number; y: number; width?: number; ax?: number } | null;
   /** Outline of the selected room (DXF metres), tinted on the plan. */
   room?: Pt[] | null;
   /** Outlines of rooms the viewer cannot edit, faded over their items. */
   dimmed?: Pt[][];
-  /** Old places of moved items: dashed, faded, not clickable. */
-  ghosts?: { id: string; element: DesignElement }[];
+  /** Old places of moved (or removed) items: dashed, faded, not clickable. color: the outline, moved orange by default. */
+  ghosts?: { id: string; element: DesignElement; color?: string; cross?: boolean }[];
+  /** Compare: numbered badges, arrows from the old place, arcs for turns. */
+  marks?: PlanMark[];
   /** Controlled view: pass both to drive zoom/pan from outside (reset, room zoom, synced compare). */
   view?: ViewBox | null;
   onViewChange?: (v: ViewBox | null) => void;
@@ -55,6 +57,12 @@ interface Props {
   highlightRooms?: { key: string; boundary: Pt[]; fill: string }[];
   ref?: Ref<Plan2DHandle>;
 }
+
+/**
+ * A numbered change drawn over the plan (Compare). Positions in DXF metres. from: the old place, drawn as an arrow to at.
+ * turn: an arc around the item from its old facing to the new one (degrees, r in metres). label: short text by the badge.
+ */
+export interface PlanMark { n: number; color: string; at: { x: number; y: number }; from?: { x: number; y: number } | null; turn?: { from: number; to: number; r: number } | null; label?: string; active?: boolean }
 
 /** One room's designer chip; label = the room's label point (DXF metres), fill = avatarFill of the designer. */
 export interface RoomChip { key: string; label: Pt; initials: string; short: string; fill: string; name: string }
@@ -82,7 +90,67 @@ const LAYER_OF: Record<DesignElement['element_type'], keyof Layers> = {
 const ring = (l: Pt[]) => `M${l.map(([x, y]) => `${x},${-y}`).join('L')}Z`;
 const deg = (r: number) => (-r * 180) / Math.PI;
 
-export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [], onPinClick, onEmptyClick, highlight, focus, room, dimmed, ghosts, view: viewProp, onViewChange, interactive = true, fitInsets, roomChips, highlightRooms, ref }: Props) {
+/** Arrowhead with its tip at (tx, ty) pointing along (ux, uy), a unit vector in the SVG frame. */
+const head = (tx: number, ty: number, ux: number, uy: number, size: number) =>
+  `M${tx},${ty}L${tx - ux * size - uy * size * 0.55},${ty - uy * size + ux * size * 0.55}L${tx - ux * size + uy * size * 0.55},${ty - uy * size - ux * size * 0.55}Z`;
+/** The front of an item turned by deg (front = -Y of the block), r from (x, y), in the SVG frame (y down). */
+const facing = (x: number, y: number, deg: number, r: number): [number, number] => {
+  const a = (deg * Math.PI) / 180;
+  return [x + Math.sin(a) * r, y + Math.cos(a) * r];
+};
+
+/** Compare mark, under the badges: a dashed arrow from the old place, or the arc of a turn. */
+function markArrow(m: PlanMark, unit: number) {
+  const x = m.at.x, y = -m.at.y, sw = m.active ? 3 : 2;
+  const parts = [];
+  if (m.from) {
+    const fx = m.from.x, fy = -m.from.y, len = Math.hypot(x - fx, y - fy);
+    if (len > unit * 2) {
+      const ux = (x - fx) / len, uy = (y - fy) / len, gap = unit * 1.7;
+      const tx = x - ux * gap, ty = y - uy * gap;
+      parts.push(
+        <line key="l" x1={fx} y1={fy} x2={tx - ux * unit * 0.8} y2={ty - uy * unit * 0.8} stroke={m.color} strokeWidth={sw} strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />,
+        <circle key="o" cx={fx} cy={fy} r={unit * 0.45} fill={m.color} />,
+        <path key="h" d={head(tx, ty, ux, uy, unit * 1.3)} fill={m.color} />,
+      );
+    }
+  }
+  if (m.turn) {
+    const d = ((m.turn.to - m.turn.from) % 360 + 540) % 360 - 180;
+    if (Math.abs(d) >= 0.5) {
+      const r = m.turn.r + unit * 1.2;
+      const [sx, sy] = facing(x, y, m.turn.from, r), [ex, ey] = facing(x, y, m.turn.from + d, r);
+      const [px, py] = facing(x, y, m.turn.from + d - Math.sign(d) * Math.min(10, Math.abs(d) / 2), r), len = Math.hypot(ex - px, ey - py) || 1;
+      // counter-clockwise on the plan looks counter-clockwise on screen too: SVG's sweep 0
+      parts.push(
+        <path key="a" d={`M${sx},${sy}A${r},${r} 0 0 ${d > 0 ? 0 : 1} ${ex},${ey}`} fill="none" stroke={m.color} strokeWidth={sw} vectorEffect="non-scaling-stroke" />,
+        <circle key="s" cx={sx} cy={sy} r={unit * 0.35} fill={m.color} />,
+        <path key="e" d={head(ex, ey, (ex - px) / len, (ey - py) / len, unit * 1.2)} fill={m.color} />,
+      );
+    }
+  }
+  return <g key={`a${m.n}`}>{parts}</g>;
+}
+
+/** Compare mark: the numbered badge on the item and its short label. */
+function markBadge(m: PlanMark, unit: number) {
+  const x = m.at.x, y = -m.at.y, r = unit * (m.active ? 1.6 : 1.25);
+  return (
+    <g key={`b${m.n}`} data-change-mark={m.n}>
+      {m.active && <circle cx={x} cy={y} r={r * 1.7} fill="none" stroke={m.color} strokeWidth={2} opacity={0.45} vectorEffect="non-scaling-stroke" />}
+      <circle cx={x} cy={y} r={r} fill={m.color} stroke="#fff" strokeWidth={unit * 0.25} />
+      <text x={x} y={y} fontSize={r * 1.15} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700}>{m.n}</text>
+      {m.label && (
+        <text x={x + r * 1.4} y={y - r * 0.9} fontSize={unit * 1.35} fill={m.color} fontWeight={700} stroke="#fff" strokeWidth={unit * 0.45} paintOrder="stroke">{m.label}</text>
+      )}
+    </g>
+  );
+}
+
+/** Seats and beds: the side the back (headboard) is on, drawn heavier, so the plan shows which way they face. */
+const HAS_BACK = /CHAIR|SOFA|BED|BENCH/;
+
+export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [], onPinClick, onEmptyClick, highlight, focus, room, dimmed, ghosts, marks, view: viewProp, onViewChange, interactive = true, fitInsets, roomChips, highlightRooms, ref }: Props) {
   const s = floor.scene_json;
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
@@ -163,7 +231,9 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
   useEffect(() => {
     if (!focus) return;
     const cur = vbRef.current;
-    setView({ ...cur, x: focus.x - cur.w / 2, y: -focus.y - cur.h / 2 });
+    // width: zoom so the view spans that many metres (never zooming out); ax: where across the view the point lands
+    const w = focus.width ? Math.min(cur.w, focus.width) : cur.w, h = (cur.h * w) / cur.w;
+    setView({ x: focus.x - w * (focus.ax ?? 0.5), y: -focus.y - h / 2, w, h });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusKey]);
 
@@ -196,6 +266,8 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
 
   const shown = elements.filter((e) => layers[LAYER_OF[e.element_type]]);
   const unit = vb.w / 100;
+  /** Compare marks stay readable when zoomed in on one item: never under 9 cm a unit. */
+  const markUnit = Math.max(unit, 0.09);
   const maskFill = s.walls.length ? PAPER : STAGE_BG;
 
   /** Grouped pins: zoom in until they separate; pins on the exact same spot open the first one. */
@@ -243,6 +315,11 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
         ) : (
           <rect x={-w / 2} y={-d / 2} width={w} height={Math.max(d, 0.04)} rx={Math.min(w, d) * 0.06} {...common} />
         )}
+        {e.element_type !== 'LIGHTING' && HAS_BACK.test(e.category?.code ?? e.block_name) && d > 0.2 && (
+          // the block's back is its +Y side (SVG -y): what the 3D model's back is turned to
+          <line x1={-w / 2 + w * 0.08} y1={-d / 2 + Math.min(d * 0.12, 0.08)} x2={w / 2 - w * 0.08} y2={-d / 2 + Math.min(d * 0.12, 0.08)}
+            stroke={stroke} strokeWidth={3} strokeLinecap="round" vectorEffect="non-scaling-stroke" className="pointer-events-none" />
+        )}
         {hl === 'removed' && <path d={`M${-w / 2},${-d / 2}L${w / 2},${d / 2}M${-w / 2},${d / 2}L${w / 2},${-d / 2}`} stroke={stroke} strokeWidth={2} vectorEffect="non-scaling-stroke" />}
       </g>
     );
@@ -284,13 +361,18 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
             {rails.map(([[x1, y1], [x2, y2]], i) => <line key={i} x1={x1} y1={-y1} x2={x2} y2={-y2} strokeWidth={0.75} vectorEffect="non-scaling-stroke" />)}
           </g>
         )}
-        {ghosts?.filter((g) => g.element.floor_id === floor.id).map(({ id, element: e }) => (
-          <rect key={id} transform={`translate(${e.position.x} ${-e.position.y}) rotate(${-e.position.rotation_deg})`} className="pointer-events-none"
-            x={-e.width_mm / 2000} y={-e.depth_mm / 2000} width={e.width_mm / 1000} height={Math.max(e.depth_mm / 1000, 0.04)}
-            fill="none" stroke={DIFF_COLORS.moved} strokeDasharray="4 3" strokeWidth={1.5} opacity={0.6} vectorEffect="non-scaling-stroke" />
-        ))}
+        {ghosts?.filter((g) => g.element.floor_id === floor.id).map(({ id, element: e, color = DIFF_COLORS.moved, cross }) => {
+          const w = e.width_mm / 1000, d = Math.max(e.depth_mm / 1000, 0.04);
+          return (
+            <g key={id} transform={`translate(${e.position.x} ${-e.position.y}) rotate(${-e.position.rotation_deg})`} className="pointer-events-none" opacity={0.6}>
+              <rect x={-w / 2} y={-d / 2} width={w} height={d} fill={color} fillOpacity={0.06} stroke={color} strokeDasharray="4 3" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+              {cross && <path d={`M${-w / 2},${-d / 2}L${w / 2},${d / 2}M${-w / 2},${d / 2}L${w / 2},${-d / 2}`} stroke={color} strokeDasharray="4 3" strokeWidth={1.2} vectorEffect="non-scaling-stroke" />}
+            </g>
+          );
+        })}
         {/* draw order: items, then the selected or highlighted one, then lights on top (a pendant over a table stays visible and clickable) */}
         {shown.map((e, i) => ({ e, i, rank: (e.element_type === 'LIGHTING' ? 2 : 0) + (e.id === selectedId || highlight?.[e.id] ? 1 : 0) })).sort((a, b) => a.rank - b.rank || a.i - b.i).map(({ e }) => item(e))}
+        {marks && <g className="pointer-events-none">{marks.map((m) => markArrow(m, markUnit))}{marks.map((m) => markBadge(m, markUnit))}</g>}
         {dimmed?.map((b, i) => <path key={`dim${i}`} d={ring(b)} fill={STAGE_BG} fillOpacity={0.62} className="pointer-events-none" />)}
         {interactive && s.rooms.map((r) => (
           <text key={`${r.name}-${r.label[0]}-${r.label[1]}`} x={r.label[0]} y={-r.label[1]} textAnchor="middle" className="pointer-events-none"

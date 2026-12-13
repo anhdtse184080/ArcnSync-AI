@@ -5,6 +5,12 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { door, floorTiles, furnitureLeds, paintWall, skirting, wallColorOf, windowUnit } from './interiorFinish';
+import type { StyleLook } from './interiorFinish';
+import { getRoomBoundary } from './rooms';
+import { changeMarks3d, disposeMarks3d } from './compare3d';
+import type { Change3D } from './compareMarks';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ApiError, fetchBlobUrl } from '@/services/authService';
 import { t } from '@/i18n';
@@ -13,6 +19,8 @@ import { fitLightModel, isApiModelPath } from './logic';
 import { floorSlabs, holesIn, pickLamps, polyBox, railingSegments, STAIR_STEPS, stairFlights, stairOpenings, stairSteps } from './structure';
 import type { Box2D } from './structure';
 import { ceilingHeight, MAX_ZOOM, MIN_ZOOM, STAGE_BG, wheelFactor } from './view';
+import { createPost, LOOK, pixelRatioFor } from './renderQuality';
+import type { Post, RenderQuality } from './renderQuality';
 import type { ClickPoint } from './Plan2D';
 import type { DesignElement, Opening, Pt, VersionFloor } from './types';
 
@@ -38,6 +46,8 @@ interface Props {
   selectedId: string | null;
   /** Items outlined in amber: an AI option's line under the pointer, items picked with Shift+click. */
   highlightIds?: readonly string[];
+  /** Compare: numbered changes drawn on this floor (outlines, old places, arrows, arcs, floating labels). */
+  changes?: Change3D[];
   onPick: (e: DesignElement | null, at: ClickPoint) => void;
   fileName: string;
   navMode: NavMode;
@@ -45,6 +55,12 @@ interface Props {
   lights: boolean;
   /** Draw the ceiling and stand inside the home at eye level. */
   ceiling: boolean;
+  /** High: ambient occlusion, bloom, night lamp shadows. Low: plain render at pixel ratio 1. */
+  quality?: RenderQuality;
+  /** The project's style: sets walls, doors and skirting as a backdrop only (they are not products). */
+  look?: StyleLook;
+  /** Overview of the whole floor: dark stage, angled view from above, soft shadow under the building. */
+  overview?: boolean;
   /** Selected room: camera moves to it and its floor is tinted. key changes → move again. */
   room?: { key: string; center: Pt; boundary: Pt[] | null } | null;
   /** Outlines of rooms the viewer cannot edit: their floors are greyed out. */
@@ -67,13 +83,21 @@ interface Ctx {
   ceiling: THREE.Group;
   hemi: THREE.HemisphereLight;
   sun: THREE.DirectionalLight;
+  post: Post;
+  quality: RenderQuality;
+  /** "Overview": dark stage, the whole floor seen from above at an angle, a soft shadow under it. */
+  overview: boolean;
+  /** The soft shadow under the building in the overview. Outside `content`. */
+  blob: THREE.Mesh;
   helper: THREE.BoxHelper | null;
   marks: THREE.BoxHelper[];
+  /** Compare outlines, one per changed item, in the change colour. */
+  changeBoxes: THREE.BoxHelper[];
   roomMark: THREE.Mesh | null;
   models: Map<string, Promise<GLTF>>;
 }
 
-const WALL = new THREE.Color('#eeeae2');
+const WALL = new THREE.Color('#ece6dc');
 /** Palette of globals.css: --pri tints the selected room and boxes the picked item, --t2 greys out rooms the viewer can't edit. */
 const ROOM_TINT = '#5B6B3A';
 const DIM_TINT = '#655B47';
@@ -115,14 +139,16 @@ function floorWood(): THREE.CanvasTexture {
 }
 /** Floor slab: wood planks on top, plain edge on the sides (BoxGeometry face order: +x, -x, +y, -y, +z, -z). */
 /** Oak top and slab-edge sides. repeat: how often the 1.2 m tile shows across the material's UVs. */
-function slabMaterials(repeatX: number, repeatY: number) {
-  const top = floorWood().clone();
+function slabMaterials(repeatX: number, repeatY: number, look: StyleLook = 'default') {
+  // Minimalist: large pale porcelain tiles with a soft sheen; every other style the light oak planks
+  const tiles = look === 'minimalist';
+  const top = (tiles ? floorTiles() : floorWood()).clone();
   top.repeat.set(repeatX, repeatY);
   top.needsUpdate = true;
-  return { edge: new THREE.MeshStandardMaterial({ color: SLAB_EDGE, roughness: 0.9 }), wood: new THREE.MeshStandardMaterial({ map: top, roughness: 0.6 }) };
+  return { edge: new THREE.MeshStandardMaterial({ color: SLAB_EDGE, roughness: 0.9 }), wood: new THREE.MeshStandardMaterial({ map: top, roughness: tiles ? 0.4 : 0.6 }) };
 }
-function slabBox(w: number, h: number, d: number) {
-  const { edge, wood } = slabMaterials(w / 1.2, d / 1.2);
+function slabBox(w: number, h: number, d: number, look: StyleLook = 'default') {
+  const { edge, wood } = slabMaterials(w / 1.2, d / 1.2, look);
   const m = own(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [edge, edge, wood, edge, edge, edge])) as THREE.Mesh;
   m.receiveShadow = true;
   return m;
@@ -141,9 +167,9 @@ const boxPoly = (b: Box2D): Pt[] => [[b.minX, b.minY], [b.maxX, b.minY], [b.maxX
  * A slab of any outline (balcony, scene slab, a floor with a stairwell), top at y = top. ExtrudeGeometry's cap UVs are
  * the shape's metres. holes: stairwells, kept to the ones over this outline's box.
  */
-function slabShape(poly: Pt[], thickness: number, top: number, holes: readonly Pt[][] = []) {
+function slabShape(poly: Pt[], thickness: number, top: number, holes: readonly Pt[][] = [], look: StyleLook = 'default') {
   const geo = holedGeometry(poly, holesIn(holes, polyBox(poly)), thickness);
-  const { edge, wood } = slabMaterials(1 / 1.2, 1 / 1.2);
+  const { edge, wood } = slabMaterials(1 / 1.2, 1 / 1.2, look);
   // groups: 0 = the two caps (top and bottom after rotateX), 1 = the sides
   const m = own(new THREE.Mesh(geo, [wood, edge])) as THREE.Mesh;
   m.position.y = top - thickness;
@@ -157,7 +183,9 @@ const SLAB_LIFT = 0.003;
 
 function disposeOwn(root: THREE.Object3D) {
   root.traverse((o) => {
-    if (!o.userData.own || !(o instanceof THREE.Mesh)) return;
+    if (!(o instanceof THREE.Mesh)) return;
+    if (o.userData.ownMaterial) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose());
+    if (!o.userData.own) return;
     o.geometry.dispose();
     (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose());
   });
@@ -265,6 +293,25 @@ function floorBases(floors: VersionFloor[]) {
   return out;
 }
 const NIGHT_BG = '#15171c';
+const OVERVIEW_BG = '#1d1f24';
+
+let blobTex: THREE.CanvasTexture | null = null;
+/** Soft dark blob: the shadow a building casts on the ground in the overview, also at night with no sun. */
+function blobShadow() {
+  if (!blobTex) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    const g = cv.getContext('2d')!;
+    const grad = g.createRadialGradient(64, 64, 20, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(0,0,0,0.85)'); grad.addColorStop(0.55, 'rgba(0,0,0,0.55)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+    blobTex = new THREE.CanvasTexture(cv);
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, color: '#000000' }));
+  m.rotation.x = -Math.PI / 2;
+  m.renderOrder = -1;
+  m.visible = false;
+  return m;
+}
 /** Day keeps the few soft lights it always had. */
 const DAY_LAMPS = 8;
 /** Every fixture on a floor up to this; more would risk the shader limits of weaker GPUs. */
@@ -284,25 +331,92 @@ function wallBounds(f: VersionFloor) {
   return { w: maxX - minX, d: maxY - minY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
 }
 
-/** Reflections for metal parts of product models (set while a scene is mounted). Only metal gets it, so walls and
- * floors keep their usual brightness; without it gold, chrome or brass has nothing to reflect and renders near black. */
-let metalEnv: THREE.Texture | null = null;
+/** Reflections come from scene.environment (RoomEnvironment) for every material, metal included. */
 const castsShadow = (o: THREE.Object3D) => {
-  if (!(o instanceof THREE.Mesh)) return;
-  for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-    if (m instanceof THREE.MeshStandardMaterial && m.metalness > 0.3 && metalEnv && m.envMap !== metalEnv) { m.envMap = metalEnv; m.needsUpdate = true; }
-  }
+  if (!(o instanceof THREE.Mesh) || o.userData.noShadow) return;
   o.castShadow = !(o.material as THREE.Material).transparent;
   o.receiveShadow = true;
 };
+type Lamp = THREE.SpotLight;
+
+/**
+ * Catalog models come from many tools: an unlit (Basic) material, a glowing furniture surface or pure white paint
+ * burnt to a white blob under the lamps. Every model gets a lit material, no self-glow unless it is a light, and an
+ * albedo capped below white; only glass-like surfaces (see-through and light) stay transparent.
+ */
+const MAX_ALBEDO = 0.82;
+/** Floor cabinets that make one worktop. */
+const KITCHEN_RUN = new Set(['KITCHEN_BASE', 'KITCHEN_COUNTER', 'KITCHEN_ISLAND']);
+function tameModel(root: THREE.Object3D, light: boolean) {
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    let glow = false;
+    const fix = (m: THREE.Material): THREE.Material => {
+      let std: THREE.MeshStandardMaterial;
+      if (m instanceof THREE.MeshStandardMaterial) std = m.clone();
+      else {
+        const b = m as THREE.MeshBasicMaterial;
+        std = new THREE.MeshStandardMaterial({ color: b.color ?? '#ffffff', map: b.map ?? null, transparent: b.transparent, opacity: b.opacity, side: b.side, roughness: 0.7 });
+      }
+      const top = Math.max(std.color.r, std.color.g, std.color.b);
+      if (top > MAX_ALBEDO) std.color.multiplyScalar(MAX_ALBEDO / top);
+      // a glossy light top right under a pendant turns into a white hot spot: polished stone reads fine a little matter
+      if (!light && std.metalness < 0.5 && top > 0.6) std.roughness = Math.max(std.roughness, 0.45);
+      if (!light) { std.emissive.set('#000000'); std.emissiveMap = null; std.emissiveIntensity = 0; }
+      // a light's shade (paper, fabric, glass, a pale metal globe) glows warm at night, lit from the bulb inside;
+      // its texture stays visible through the glow. Near-black parts (canopy, cord) stay dark.
+      else if (top > 0.2) { std.emissive.set('#ffc98a'); std.emissiveMap = std.map; std.emissiveIntensity = shadesLit ? SHADE_GLOW : 0; glow = true; }
+      if (std.transparent && std.opacity > 0.85 && !std.alphaMap) std.transparent = false;
+      return std;
+    };
+    o.material = Array.isArray(o.material) ? o.material.map(fix) : fix(o.material);
+    // the geometry stays the cached model's; only these per-instance materials are disposed with the scene
+    o.userData.ownMaterial = true;
+    // applyLamps turns the shade up at night
+    if (glow) o.userData.shade = true;
+    // a shade must not shadow the light inside it
+    if (light) o.userData.noShadow = true;
+  });
+}
+
+/**
+ * Moves a fixture's glowing bulb and its light into the model once it is placed, from the model's real box (item frame):
+ * a ceiling light low inside its shade, the light just under it; a wall light at the middle of its shade. Before, the
+ * bulb sat 2 cm under the item's frame, which a pendant drawn shorter than its frame left floating below the shade.
+ */
+function placeBulb(item: THREE.Object3D, model: THREE.Object3D, ceiling: boolean) {
+  model.updateMatrixWorld(true);
+  const b = new THREE.Box3();
+  model.traverse((o) => {
+    if (o instanceof THREE.Mesh) { o.geometry.computeBoundingBox(); b.union(o.geometry.boundingBox!.clone().applyMatrix4(o.matrixWorld)); }
+  });
+  if (b.isEmpty()) return;
+  const c = b.getCenter(new THREE.Vector3()), tall = b.max.y - b.min.y;
+  // just inside the shade's lower rim: seen from below and from the side through the opening
+  const y = ceiling ? b.min.y + Math.min(0.03, tall * 0.1) : c.y;
+  for (const o of item.children) {
+    if (o.userData.bulb) o.position.set(c.x, y, c.z);
+    if (o.userData.lamp) {
+      o.position.set(c.x, ceiling ? b.min.y - 0.01 : c.y, c.z);
+      (o as THREE.SpotLight).target.position.set(c.x, -2, c.z);
+    }
+  }
+}
+
+/** Night or day as last applied: a lamp model that loads later starts its shade glow from it. */
+let shadesLit = false;
+const SHADE_GLOW = 0.85;
 
 function applyLamps(c: Ctx, night: boolean, firstFloor?: string) {
+  shadesLit = night;
   // lamps of each floor group, in the order the floor was built
   const groups = [...c.content.children];
   const perFloor = groups.map((g) => {
-    const lamps: THREE.PointLight[] = [];
-    g.traverse((o) => { if (o.userData.lamp) lamps.push(o as THREE.PointLight); });
-    return lamps;
+    const lamps: Lamp[] = [];
+    g.traverse((o) => { if (o.userData.lamp) lamps.push(o as Lamp); });
+    // pendants and wall lights first: the cap switches off plain downlights, never the fixtures people look at
+    const rank = (l: Lamp) => (l.userData.pendant || l.userData.wallLamp ? 0 : 1);
+    return lamps.map((l, i) => ({ l, i })).sort((a, b) => rank(a.l) - rank(b.l) || a.i - b.i).map((x) => x.l);
   });
   // There is a cap on how many are on, shared out floor by floor so every floor of the whole house keeps some light;
   // the floor being looked at takes first in each round. Only the PointLight goes off: the fixture's glow stays.
@@ -312,15 +426,36 @@ function applyLamps(c: Ctx, night: boolean, firstFloor?: string) {
   const on = pickLamps(perFloor.map((l) => l.length), cap, first);
   perFloor.forEach((lamps, fi) => lamps.forEach((l, i) => {
     l.visible = i < on[fi];
-    l.color.set(night ? '#ffb46b' : '#fff1d6'); // about 2700K at night
-    l.intensity = night ? 3 : 0.6;
-    l.distance = night ? 9 : 4;
-    // shadows only on the floor in view, its first few lamps
-    l.castShadow = night && fi === first && i < Math.min(SHADOW_LAMPS, on[fi]);
+    l.color.set(night ? '#ffd6a8' : '#fff1d6'); // about 3000K at night: warm, not orange
+    // wall lights stay softer than the ceiling ones: they sit right against a wall
+    const wall = !!l.userData.wallLamp;
+    // a pendant hangs low over a table or counter: at a downlight's strength it burns the surface under it white
+    const pendant = !!l.userData.pendant;
+    l.intensity = night ? (wall ? 1.2 : pendant ? 2.2 : 4) : (wall ? 0.3 : pendant ? 0.6 : 1);
+    l.distance = night ? 6 : 4;
+    // shadows only on the floor in view, its first few lamps, and only in high quality
+    l.castShadow = c.quality === 'high' && night && fi === first && i < Math.min(SHADOW_LAMPS, on[fi]);
   }));
-  c.hemi.intensity = night ? 0.12 : 1.6;
-  c.sun.intensity = night ? 0.05 : 1.3;
-  (c.scene.background as THREE.Color).set(night ? NIGHT_BG : STAGE_BG);
+  // the fixtures' own glow: dim by day, bright enough at night for the bloom to catch
+  c.content.traverse((o) => {
+    if (o.userData.bulb) ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).emissiveIntensity = night ? 3 : 0.6;
+    // LED strips built into furniture: only switched on at night
+    if (o.userData.accent) o.visible = night;
+    if (o.userData.paper) ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).emissiveIntensity = night ? 0.35 : 0;
+    if (o.userData.shade) {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[];
+      for (const x of Array.isArray(m) ? m : [m]) x.emissiveIntensity = night ? SHADE_GLOW : 0;
+    }
+  });
+  const look = night ? LOOK.night : LOOK.day;
+  c.hemi.intensity = look.hemi;
+  c.sun.intensity = look.sun;
+  c.scene.environmentIntensity = look.env;
+  c.renderer.toneMappingExposure = look.exposure;
+  c.post.bloom.strength = look.bloom;
+  // by day the bright walls would bloom into a haze: the pass only runs at night
+  c.post.bloom.enabled = look.bloom > 0;
+  (c.scene.background as THREE.Color).set(c.overview ? OVERVIEW_BG : night ? NIGHT_BG : STAGE_BG);
 }
 
 /** Longest clear line at eye level, and the room behind it: the first view should look across the room, not at a wall. */
@@ -356,7 +491,8 @@ const mountY = (e: DesignElement, wallH: number, h: number) => {
 };
 
 type ModelIssue = 'blocked' | 'missing';
-const loader = new GLTFLoader();
+/** Meshopt: models compressed with gltf-transform (--compress meshopt) load several times smaller. */
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 /** Món đã chọn mẫu: model qua API (cần token). Lỗi quyền thì báo, không âm thầm thay bằng model minh hoạ. */
 function loadModel(models: Ctx['models'], e: DesignElement, report: (id: string, issue: ModelIssue) => void): Promise<GLTF> | null {
   const load = (key: string, get: () => Promise<GLTF>) => {
@@ -384,10 +520,10 @@ function loadModel(models: Ctx['models'], e: DesignElement, report: (id: string,
  * openings: stairwells cut out of this floor's slab (stairOpenings). flights: which of scene_json.stairs get steps
  * (stairFlights); an entry that is false is left out, a missing one is drawn as before.
  */
-function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models'], alive: () => boolean, report: (id: string, issue: ModelIssue) => void, storeySlab?: number, openings: Pt[][] = [], flights?: boolean[]) {
+function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models'], alive: () => boolean, report: (id: string, issue: ModelIssue) => void, storeySlab?: number, openings: Pt[][] = [], flights?: boolean[], look: StyleLook = 'default') {
   const g = new THREE.Group();
   const s = f.scene_json;
-  const wallMat = new THREE.MeshStandardMaterial({ color: WALL, roughness: 0.92 });
+  const wallMat = paintWall(new THREE.MeshStandardMaterial({ color: look === 'default' ? WALL : wallColorOf(look), roughness: 0.92 }));
   const capMat = new THREE.MeshStandardMaterial({ color: WALL_CAP, roughness: 0.9 });
   const H = s.wall_height;
   const wallBox = (w: number, h: number, d: number, [x, y]: Pt, y0: number, rot: number) => {
@@ -416,6 +552,15 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
       wallBox(Math.hypot(b[0] - a[0], b[1] - a[1]), H, s.wall_thickness, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], 0, Math.atan2(b[1] - a[1], b[0] - a[0]));
     }
   });
+  const doorUnit = door;
+  const bedrooms = s.rooms.filter((r) => /bed|ngủ|ngu\b|master/i.test(r.name)).flatMap((r) => { const b = getRoomBoundary(s, r); return b ? [b] : []; });
+  // within a wall's reach of a bedroom outline
+  const besideBedroom = ([x, y]: Pt) => bedrooms.some((l) => l.some((a, i) => {
+    const b = l[(i + 1) % l.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2));
+    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < s.wall_thickness + 0.05;
+  }));
+  const roomLoops = s.rooms.flatMap((r) => { const b = getRoomBoundary(s, r); return b ? [b] : []; });
   for (const o of s.openings) {
     const door = o.type === 'door';
     const sill = door ? 0 : 0.9, h = Math.min(door ? 2.1 : 1.2, H - sill);
@@ -425,35 +570,50 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
       if (H - sill - h > 1e-3) wallBox(o.width, H - sill - h, cut.thickness, mid, sill + h, o.rotation);
       if (sill > 1e-3) wallBox(o.width, sill, cut.thickness, mid, 0, o.rotation);
     }
-    const m = box(o.width, h, door ? 0.04 : 0.02, door ? '#8b5e3c' : '#9fd3f0', door ? {} : { transparent: true, opacity: 0.4, depthWrite: false });
-    m.position.set(mid[0], sill + h / 2, -mid[1]);
+    // a sliding door (balcony) is glass in a slim frame, like a tall window
+    const slider = door && /SLIDE|TRUOT|TRƯỢT/i.test(o.code ?? '');
+    // Japandi: a door into a bedroom is a shoji; the front door and the bathroom keep the oak leaf
+    const shoji = door && !slider && look === 'japandi' && besideBedroom(mid);
+    // which faces of the wall are indoors: the window's local +z points to the plan's -n side (rotation.y = rotation)
+    const { n } = frameOf(o), reach = (cut?.thickness ?? s.wall_thickness) / 2 + 0.15;
+    const indoors = (k: number) => roomLoops.some((l) => inLoop([mid[0] - k * n[0] * reach, mid[1] - k * n[1] * reach], l));
+    const sides = [1, -1].filter(indoors);
+    const m = door && !slider ? doorUnit(o.width, h, cut?.thickness ?? s.wall_thickness, look, shoji) : windowUnit(o.width, h, cut?.thickness ?? s.wall_thickness, look, slider ? [] : sides);
+    m.position.set(mid[0], sill, -mid[1]);
     m.rotation.y = o.rotation;
     g.add(m);
   }
+  g.add(skirting(s.rooms, s.openings.filter((o) => o.type === 'door').map((o) => {
+    const c = cuts.get(o)?.middle ?? frameOf(o).centre;
+    return { x: c[0], y: c[1], rotation: o.rotation, width: o.width };
+  }), s.wall_thickness, look));
   const fb = storeySlab != null ? wallBounds(f) : null;
   // With a stairwell the slab is the same rectangle with the hole cut out; without one it stays the box it always was.
   if (fb && storeySlab != null) {
     if (openings.length) {
-      g.add(slabShape(boxPoly({ minX: fb.cx - fb.w / 2, maxX: fb.cx + fb.w / 2, minY: fb.cy - fb.d / 2, maxY: fb.cy + fb.d / 2 }), storeySlab, 0, openings));
+      g.add(slabShape(boxPoly({ minX: fb.cx - fb.w / 2, maxX: fb.cx + fb.w / 2, minY: fb.cy - fb.d / 2, maxY: fb.cy + fb.d / 2 }), storeySlab, 0, openings, look));
     } else {
-      const slab = slabBox(fb.w, storeySlab, fb.d);
+      const slab = slabBox(fb.w, storeySlab, fb.d, look);
       slab.position.set(fb.cx, -storeySlab / 2, -fb.cy);
       g.add(slab);
     }
   } else {
-    const bb = new THREE.Box3().setFromObject(g);
-    const size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+    // under the walls only: a balcony slab or a railing outside them has its own floor
+    const wb = wallBounds(f) ?? (() => {
+      const bb = new THREE.Box3().setFromObject(g), size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+      return { cx: c.x, cy: -c.z, w: size.x, d: size.z };
+    })();
+    const box2 = { minX: wb.cx - wb.w / 2 - 0.05, maxX: wb.cx + wb.w / 2 + 0.05, minY: wb.cy - wb.d / 2 - 0.05, maxY: wb.cy + wb.d / 2 + 0.05 };
     if (openings.length) {
-      // world z is -DXF y
-      g.add(slabShape(boxPoly({ minX: bb.min.x - 0.05, maxX: bb.max.x + 0.05, minY: -bb.max.z - 0.05, maxY: -bb.min.z + 0.05 }), 0.05, 0, openings));
+      g.add(slabShape(boxPoly(box2), 0.05, 0, openings, look));
     } else {
-      const slab = slabBox(size.x + 0.1, 0.05, size.z + 0.1);
-      slab.position.set(c.x, -0.025, c.z);
+      const slab = slabBox(wb.w + 0.1, 0.05, wb.d + 0.1, look);
+      slab.position.set(wb.cx, -0.025, -wb.cy);
       g.add(slab);
     }
   }
   // Slabs, railings and stairs: added after the usual floor above, so a drawing without them looks exactly as before.
-  for (const poly of floorSlabs(s)) g.add(slabShape(poly, storeySlab ?? 0.05, SLAB_LIFT, openings));
+  for (const poly of floorSlabs(s)) g.add(slabShape(poly, storeySlab ?? 0.05, SLAB_LIFT, openings, look));
   const railH = s.railing_height ?? 1.1;
   const railMetal = new THREE.MeshStandardMaterial({ color: RAIL_METAL, metalness: 0.6, roughness: 0.4 });
   for (const r of s.railings ?? []) {
@@ -485,28 +645,56 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
     }
   }
 
+  // which depth side of an item faces a wall: the one nearer to a room outline
+  const loops = s.rooms.flatMap((r) => { const b = getRoomBoundary(s, r); return b ? [b] : []; });
+  const wallDist = ([x, y]: Pt) => Math.min(Infinity, ...loops.flatMap((l) => l.map((a, i) => {
+    const b = l[(i + 1) % l.length], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L));
+    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
+  })));
+  const backOf = (e: DesignElement, d: number): 1 | -1 => {
+    const r = (e.position.rotation_deg * Math.PI) / 180, ux = Math.sin(r) * d / 2, uy = -Math.cos(r) * d / 2;
+    return wallDist([e.position.x + ux, e.position.y + uy]) <= wallDist([e.position.x - ux, e.position.y - uy]) ? 1 : -1;
+  };
+  // Base units and counters of one kitchen share one worktop height: products of 850 and 900 mm side by side left a step.
+  const runH = Math.max(0, ...els.filter((e) => KITCHEN_RUN.has(e.category?.code ?? '')).map((e) => e.product?.height_mm ?? e.height_mm)) / 1000;
   for (const e of els) {
     const w = e.width_mm / 1000, d = Math.max(e.depth_mm / 1000, 0.03);
-    const h = (e.product?.height_mm ?? e.height_mm) / 1000;
+    const h = KITCHEN_RUN.has(e.category?.code ?? '') && runH > 0 ? runH : (e.product?.height_mm ?? e.height_mm) / 1000;
     const item = new THREE.Group();
     item.userData.elementId = e.id;
     item.position.set(e.position.x, mountY(e, s.wall_height, h), -e.position.y);
     item.rotation.y = (e.position.rotation_deg * Math.PI) / 180;
     const off = e.overrides?.on === false;
     const color = e.product ? '#b8a48a' : e.category ? '#c8bba8' : '#9e9e9e';
+    const leds = e.element_type !== 'LIGHTING' ? furnitureLeds(e.category?.code, w, h, d, backOf(e, d)) : null;
+    if (leds) item.add(leds);
     const ph = box(w, h, d, color, e.element_type === 'LIGHTING' && !off ? { emissive: '#ffe9a8', emissiveIntensity: 0.8 } : {});
     ph.position.y = h / 2;
     item.add(ph);
     if (e.element_type === 'LIGHTING') {
       // applyLamps sets colour, strength and how many are on, for day or night
       if (!off) {
-        const lamp = new THREE.PointLight('#fff1d6', 0.6, 4);
+        // Every fixture is a cone pointing down: ceiling ones light the room below; a wall light washes down its wall
+        // at a grazing angle instead of burning a white disc into it, as a bare bulb next to the wall did.
+        const wallLamp = mountOverride(e) != null;
+        const lamp: Lamp = new THREE.SpotLight('#fff1d6', 1, 4, wallLamp ? 0.55 : 0.8, 0.7, 2);
+        lamp.target.position.set(0, -2, 0);
+        item.add(lamp.target);
+        lamp.userData.wallLamp = wallLamp;
+        lamp.userData.pendant = e.category?.code === 'PENDANT_LIGHT';
         lamp.position.y = -0.1;
         lamp.userData.lamp = true;
         lamp.shadow.mapSize.set(512, 512);
         lamp.shadow.bias = -0.002;
         lamp.shadow.camera.near = 0.05;
         item.add(lamp);
+        // a small glowing bulb under the fixture: what the bloom turns into a halo at night
+        const bulb = own(new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 8), new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#ffd59a', emissiveIntensity: 0.6 })));
+        bulb.position.y = -0.02;
+        bulb.userData.bulb = true;
+        bulb.userData.noShadow = true;
+        item.add(bulb);
       }
       if (mountOverride(e) == null) item.userData.ceilingDrop = h;
     }
@@ -515,6 +703,7 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
       pending.then((gltf) => {
         if (!alive()) return;
         const model = gltf.scene.clone(true);
+        tameModel(model, e.element_type === 'LIGHTING');
         if (e.element_type === 'LIGHTING') {
           // a light keeps its proportions: stretched to the footprint, a downlight became a slab
           model.position.set(0, 0, 0);
@@ -523,6 +712,7 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
           const fit = fitLightModel(mb.min, mb.max, { w, h, d }, mountOverride(e) == null ? 'ceiling' : 'wall');
           model.scale.setScalar(fit.scale);
           model.position.set(fit.x, fit.y, fit.z);
+          placeBulb(item, model, mountOverride(e) == null);
         } else {
           const mb = new THREE.Box3().setFromObject(model);
           const ms = mb.getSize(new THREE.Vector3());
@@ -543,7 +733,7 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
   return g;
 }
 
-export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, onPick, fileName, navMode, lights, ceiling: ceilingWanted, room, dimmed, allFloors = false, cutAbove = null, onExportError, ref }: Props) {
+export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, changes, onPick, fileName, navMode, lights, ceiling: ceilingWanted, quality = 'high', look = 'default', overview = false, room, dimmed, allFloors = false, cutAbove = null, onExportError, ref }: Props) {
   // Eye level inside one floor makes no sense with the others stacked around it: the ceiling view is off in the whole house.
   const ceiling = ceilingWanted && !allFloors;
   const mountRef = useRef<HTMLDivElement>(null);
@@ -565,7 +755,19 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
   const baseY = allFloors && cur ? floorBases(floors).get(cur.id) ?? 0 : 0;
   const baseRef = useRef(baseY);
   const allRef = useRef(allFloors);
-  useEffect(() => { pickRef.current = onPick; elsRef.current = elements; curRef.current = cur; ceilingRef.current = ceiling; roomRef.current = room; baseRef.current = baseY; allRef.current = allFloors; });
+  const qualityRef = useRef(quality);
+  /** One frame: through the post chain in high quality, straight to the canvas in low. */
+  const draw = () => {
+    const c = ctx.current;
+    if (!c) return;
+    if (c.quality === 'high') {
+      // AO only when standing in a room: seen from above, its sampling speckles the long wall edges
+      c.post.gtao.enabled = c.camera.position.y - c.controls.target.y < 2.5;
+      c.post.composer.render();
+    }
+    else c.renderer.render(c.scene, c.camera);
+  };
+  useEffect(() => { pickRef.current = onPick; elsRef.current = elements; curRef.current = cur; ceilingRef.current = ceiling; overviewRef.current = overview; roomRef.current = room; baseRef.current = baseY; allRef.current = allFloors; });
 
   /** Standing in the selected room (or the largest one), back near a wall, looking across it. */
   const viewInside = () => {
@@ -601,25 +803,49 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
     c.controls.target.copy(center);
     c.controls.update();
   };
-  const homeView = () => (ceilingRef.current ? viewInside() : fitView());
+  /** The floor from its front edge, about 57° above the ground, the whole of it in the frame. */
+  const overviewView = () => {
+    const c = ctx.current;
+    if (!c) return;
+    const bb = new THREE.Box3().setFromObject(c.content);
+    if (bb.isEmpty()) return;
+    const size = bb.getSize(new THREE.Vector3()), center = bb.getCenter(new THREE.Vector3());
+    const v = THREE.MathUtils.degToRad(c.camera.fov) / 2, hz = Math.atan(Math.tan(v) * c.camera.aspect);
+    const el = THREE.MathUtils.degToRad(57);
+    // what the camera has to frame: the width across, and the depth seen at an angle plus the wall height
+    const across = size.x / 2 / Math.tan(hz), deep = (size.z * Math.sin(el) + size.y * Math.cos(el)) / 2 / Math.tan(v);
+    const dist = Math.max(across, deep) * 1.12 + size.y;
+    c.camera.position.set(center.x, center.y + dist * Math.sin(el), center.z + dist * Math.cos(el));
+    c.controls.target.copy(center);
+    c.controls.update();
+  };
+  const overviewRef = useRef(overview);
+  const homeView = () => (overviewRef.current ? overviewView() : ceilingRef.current ? viewInside() : fitView());
 
   useEffect(() => {
     const el = mountRef.current!;
     const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-    renderer.setPixelRatio(window.devicePixelRatio);
+    const quality0 = qualityRef.current;
+    renderer.setPixelRatio(pixelRatioFor(quality0));
     renderer.setSize(el.clientWidth, el.clientHeight);
-    // costs nothing until a lamp casts a shadow, which only happens with Lights on
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // film-like response: bright lamps roll off softly instead of clipping to flat white
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = LOOK.day.exposure;
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(STAGE_BG);
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
-    metalEnv = envMap;
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x777777, 1.6);
+    // soft reflections and bounce light on every surface: wood, fabric and paint stop looking like clay
+    scene.environment = envMap;
+    scene.environmentIntensity = LOOK.day.env;
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8178, LOOK.day.hemi);
     scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffffff, 1.3);
+    const sun = new THREE.DirectionalLight(0xfff4e5, LOOK.day.sun);
     sun.position.set(6, 14, 8);
     // soft daylight shadows from walls and furniture; the frustum is fitted to the house when it is built
     sun.castShadow = true;
@@ -637,7 +863,11 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
     controls.enableDamping = true;
     controls.dampingFactor = 0.12;
     controls.zoomSpeed = 0.6;
-    ctx.current = { renderer, scene, camera, controls, content, ceiling: ceilingGroup, hemi, sun, helper: null, marks: [], roomMark: null, models: new Map() };
+    const post = createPost(renderer, scene, camera, el.clientWidth, el.clientHeight);
+    post.setSize(el.clientWidth, el.clientHeight, pixelRatioFor(quality0));
+    const blob = blobShadow();
+    scene.add(blob);
+    ctx.current = { renderer, scene, camera, controls, content, ceiling: ceilingGroup, hemi, sun, post, quality: quality0, overview: false, blob, helper: null, marks: [], changeBoxes: [], roomMark: null, models: new Map() };
     fitKey.current = '';
 
     // Capture on the wrapper, ahead of OrbitControls on the canvas: same sensitivity as 2D, one step per frame.
@@ -674,9 +904,10 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
       camera.aspect = el.clientWidth / Math.max(el.clientHeight, 1);
       camera.updateProjectionMatrix();
       renderer.setSize(el.clientWidth, el.clientHeight);
+      post.setSize(el.clientWidth, el.clientHeight, renderer.getPixelRatio());
     });
     ro.observe(el);
-    renderer.setAnimationLoop(() => { controls.update(); ctx.current?.helper?.update(); ctx.current?.marks.forEach((m) => m.update()); renderer.render(scene, camera); });
+    renderer.setAnimationLoop(() => { controls.update(); ctx.current?.helper?.update(); ctx.current?.marks.forEach((m) => m.update()); ctx.current?.changeBoxes.forEach((m) => m.update()); draw(); });
 
     return () => {
       el.removeEventListener('wheel', onWheel, { capture: true });
@@ -688,7 +919,8 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
       ctx.current?.models.forEach((p) => p.then((g) => g.scene.traverse((o) => {
         if (o instanceof THREE.Mesh) { o.geometry.dispose(); (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose()); }
       })).catch(() => undefined));
-      if (metalEnv === envMap) metalEnv = null;
+      post.dispose();
+      scene.environment = null;
       envMap.dispose();
       // dispose() frees the GPU resources; no forceContextLoss(): Chrome counts every loss a page causes and, after a
       // few (2D/3D switches, StrictMode's double mount in dev), blocks WebGL for the page until it is reloaded
@@ -722,7 +954,7 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
     // from every floor of the version, also when one floor is shown: floor 2 alone still opens down its stairwell
     const holes = stairOpenings(floors), flights = stairFlights(floors);
     const add = (f: VersionFloor, y: number, slab?: number) => {
-      const g = buildFloor(f, elements.filter((e) => e.floor_id === f.id), c.models, () => alive, report, slab, holes.get(f.id), flights.get(f.id));
+      const g = buildFloor(f, elements.filter((e) => e.floor_id === f.id), c.models, () => alive, report, slab, holes.get(f.id), flights.get(f.id), look);
       g.position.y = y;
       g.userData.floorId = f.id;
       c.content.add(g);
@@ -751,14 +983,44 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
     if (c.content.children.length && fitKey.current !== fit) { homeView(); fitKey.current = fit; }
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [buildKey, floors, elements]);
+  }, [buildKey, floors, elements, look]);
 
-  useEffect(() => { applyLamps(ctx.current!, lights, cur?.id); }, [lights, cur, elements, buildKey]);
+  // Quality: pixel ratio and whether the post chain runs; lamp shadows follow in applyLamps below.
+  useEffect(() => {
+    const c = ctx.current!;
+    qualityRef.current = quality;
+    if (c.quality === quality) return;
+    c.quality = quality;
+    const el = c.renderer.domElement.parentElement;
+    c.renderer.setPixelRatio(pixelRatioFor(quality));
+    if (el) { c.renderer.setSize(el.clientWidth, el.clientHeight); c.post.setSize(el.clientWidth, el.clientHeight, pixelRatioFor(quality)); }
+  }, [quality]);
+
+  useEffect(() => { applyLamps(ctx.current!, lights, cur?.id); }, [lights, cur, elements, buildKey, quality, look, overview]);
+
+  // Overview: dark stage and the soft shadow under the building, sized to it; the camera moves only when switched on.
+  const lastOverview = useRef(overview);
+  useEffect(() => {
+    const c = ctx.current!;
+    c.overview = overview;
+    const bb = new THREE.Box3().setFromObject(c.content);
+    c.blob.visible = overview && !bb.isEmpty();
+    if (c.blob.visible) {
+      const size = bb.getSize(new THREE.Vector3()), mid = bb.getCenter(new THREE.Vector3());
+      c.blob.scale.set(size.x * 1.35, size.z * 1.35, 1);
+      c.blob.position.set(mid.x + size.x * 0.03, bb.min.y - 0.005, mid.z + size.z * 0.05);
+    }
+    applyLamps(c, lights, cur?.id);
+    if (overview && !lastOverview.current) overviewView();
+    lastOverview.current = overview;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overview, buildKey, elements]);
 
   // Ceiling slab; fixtures with no height of their own hang from it.
   useEffect(() => {
     const c = ctx.current!;
     disposeOwn(c.ceiling);
+    c.ceiling.children.forEach((o) => (o.userData.dispose as (() => void) | undefined)?.());
     c.ceiling.clear();
     const bounds = cur && wallBounds(cur);
     if (!cur) return;
@@ -772,7 +1034,7 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
     }
     if (!ceiling || !bounds) return;
     // The underside gets almost no daylight from the scene's lights, so it carries its own glow; at night the lamps light it.
-    const look = { emissive: '#f6f3ec', emissiveIntensity: lights ? 0.04 : 0.55 };
+    const look = { emissive: '#f6f3ec', emissiveIntensity: lights ? 0.02 : 0.15 };
     // the stairwell of the floor above is open: the same hole as in that floor's slab, to see up through it
     const above = [...floors].sort((a, b) => a.level - b.level).find((f) => f.level > cur.level);
     const holes = above ? stairOpenings(floors).get(above.id) ?? [] : [];
@@ -881,6 +1143,32 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
     };
   }, [markKey, elements, floorId, buildKey]);
 
+  // Compare: rebuilt when the changes, the floor or the items change; outlines follow models as they load (render loop)
+  const changeKey = changes?.length ? JSON.stringify(changes) : '';
+  useEffect(() => {
+    const c = ctx.current!;
+    const list: Change3D[] = changeKey ? JSON.parse(changeKey) : [];
+    if (!list.length) return;
+    const byId = new Map(list.filter((m) => m.toId).map((m) => [m.toId!, m]));
+    c.content.traverse((o) => {
+      const m = byId.get(o.userData.elementId);
+      if (!m) return;
+      const box = new THREE.BoxHelper(o, new THREE.Color(m.color));
+      (box.material as THREE.LineBasicMaterial).depthTest = false;
+      box.renderOrder = 998;
+      c.scene.add(box);
+      c.changeBoxes.push(box);
+    });
+    const g = changeMarks3d(list, baseRef.current);
+    c.scene.add(g);
+    return () => {
+      for (const b of c.changeBoxes) { c.scene.remove(b); b.dispose(); }
+      c.changeBoxes = [];
+      c.scene.remove(g);
+      disposeMarks3d(g);
+    };
+  }, [changeKey, elements, floorId, buildKey]);
+
   const download = (blob: Blob, name: string) => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -909,7 +1197,7 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, o
     },
     savePng() {
       const c = ctx.current!;
-      c.renderer.render(c.scene, c.camera);
+      draw();
       c.renderer.domElement.toBlob((b) => b && download(b, `${fileName}.png`));
     },
   }));

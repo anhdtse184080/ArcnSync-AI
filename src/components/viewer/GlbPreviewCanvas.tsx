@@ -3,6 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Button, ErrorState } from '@/components/ui';
 import { errorText, t } from '@/i18n';
@@ -130,7 +131,7 @@ export function GlbPreviewCanvas({ modelKey, load }: GlbPreviewProps) {
         const blob = await loadRef.current(ac.signal);
         if (!alive) return;
         objectUrl = URL.createObjectURL(blob);
-        const gltf = await new GLTFLoader().loadAsync(objectUrl);
+        const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(objectUrl);
         URL.revokeObjectURL(objectUrl);
         objectUrl = null;
         if (!alive) {
