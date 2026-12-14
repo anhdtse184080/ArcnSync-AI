@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, StatusChip, Tabs, Textarea, initials } from '@/components/ui';
+import { ArrowUp } from 'lucide-react';
+import { Tabs } from '@/components/ui';
+import { statusInfo } from '@/components/ui/status';
 import { t } from '@/i18n';
 import { commentKind, elementName, formatTime, formatVnd, proposalDelta, statusMatches, versionLabel, waitingForMe } from './logic';
 import type { CommentThread, ReopenNote, StatusFilter } from './logic';
 import { Thumb } from './ItemPanel';
 import { signedVnd } from './roomDrafts';
-import type { Floor, Role } from './types';
+import type { CommentStatus, Floor, Role } from './types';
+import { base, sendBtn } from './wsClasses';
 
 interface Props {
   threads: CommentThread[];
@@ -61,37 +64,57 @@ export function ProposalChip({ name, price, supplier, thumb, current, unavailabl
   );
 }
 
-const Tag = ({ children }: { children: ReactNode }) => <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-ink-2">{children}</span>;
+/** Small text button inside a thread; one filled action at most. */
+const actBtn = (primary = false) => `${base} h-7 px-2.5 ${primary ? 'bg-brand text-surface hover:bg-brand-hover' : 'border border-line-strong bg-surface text-ink hover:bg-canvas'}`;
 
-function Composer({ placeholder, onSend, onCancel, label, autoFocus, rows = 2, quiet, compact, hint }: {
-  placeholder: string; onSend: (t: string) => Promise<unknown>; onCancel?: () => void; label?: string; autoFocus?: boolean; rows?: number;
-  /** Inside a thread: the button stays outlined, the panel keeps one filled action. */
-  quiet?: boolean;
-  /** One line until it is used, so the comment list keeps the height. */
-  compact?: boolean;
+/** Date without the year while it is this year; the tooltip keeps the whole of it. */
+function shortTime(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime()) || d.getFullYear() !== new Date().getFullYear()) return formatTime(iso);
+  return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+const Time = ({ iso }: { iso: string }) => <time dateTime={iso} title={formatTime(iso)} className="shrink-0 text-[11px] text-subtext">{shortTime(iso)}</time>;
+
+const DOT: Record<CommentStatus, string> = { OPEN: 'bg-amber-500', ADDRESSED: 'bg-brand', RESOLVED: 'bg-line-strong' };
+const Status = ({ value }: { value: CommentStatus }) => (
+  <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] text-ink-2">
+    <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${DOT[value]}`} />{statusInfo('comment', value).label}
+  </span>
+);
+
+function Composer({ placeholder, onSend, onCancel, label, autoFocus, hint }: {
+  placeholder: string; onSend: (t: string) => Promise<unknown>; onCancel?: () => void;
+  /** Wording of the send button when it does more than send ("Send and reopen"); otherwise it is an icon. */
+  label?: string; autoFocus?: boolean;
+  /** Shown while the box is in use, so the comment list keeps the height. */
   hint?: string;
 }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [focused, setFocused] = useState(false);
-  const open = !compact || focused || !!text;
   const send = async () => {
-    if (!text.trim()) return;
+    if (!text.trim() || busy) return;
     setBusy(true);
     try { if ((await onSend(text.trim())) !== false) setText(''); } finally { setBusy(false); }
   };
+  const worded = !!(label || onCancel);
   return (
-    <div className={open ? 'space-y-2' : 'flex items-center gap-2'} onFocus={() => setFocused(true)}
-      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
-      <div className="min-w-0 flex-1">
-        <Textarea autoFocus={autoFocus} rows={open ? rows : 1} value={text} aria-label={placeholder} onChange={(e) => setText(e.target.value)} placeholder={placeholder}
+    <div onFocus={() => setFocused(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
+      <div className="flex items-end gap-1 rounded-lg border border-line-strong bg-surface py-0.5 pl-2.5 pr-1 transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15">
+        <textarea autoFocus={autoFocus} rows={1} value={text} aria-label={placeholder} onChange={(e) => setText(e.target.value)} placeholder={placeholder}
+          className="max-h-28 min-h-7 min-w-0 flex-1 resize-none bg-transparent py-1 text-[13px] leading-5 text-ink outline-none [field-sizing:content] placeholder:text-subtext"
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
+        {!worded && (
+          <button type="button" onClick={send} disabled={!text.trim() || busy} aria-label={t('comments.send')} title={t('ws.quickHint')} className={sendBtn}><ArrowUp aria-hidden className="h-4 w-4" /></button>
+        )}
       </div>
-      {open && hint && <p className="text-[11px] leading-4 text-subtext">{hint}</p>}
-      <div className="flex shrink-0 justify-end gap-2">
-        {onCancel && <Button size="sm" onClick={onCancel}>{t('common.cancel')}</Button>}
-        <Button size="sm" variant={!quiet && text.trim() ? 'primary' : 'secondary'} onClick={send} loading={busy} disabled={!text.trim()}>{label ?? t('comments.send')}</Button>
-      </div>
+      {worded && (
+        <div className="mt-1.5 flex justify-end gap-1.5">
+          {onCancel && <button type="button" onClick={onCancel} className={actBtn()}>{t('common.cancel')}</button>}
+          <button type="button" onClick={send} disabled={!text.trim() || busy} className={actBtn(true)}>{label ?? t('comments.send')}</button>
+        </div>
+      )}
+      {hint && (focused || !!text) && <p className="mt-1.5 text-[11px] leading-4 text-subtext">{hint}</p>}
     </div>
   );
 }
@@ -146,85 +169,90 @@ export function CommentPanel(p: Props) {
         )}
       </div>
 
-      <ul ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-3">
+      <ul ref={listRef} className="min-h-0 flex-1 overflow-y-auto border-t border-line">
         {p.notes?.map((n) => (
-          <li key={n.id} role="note" className="whitespace-pre-line break-words rounded-lg bg-muted px-3 py-2 text-xs leading-5 text-ink-2">{n.text}</li>
+          <li key={n.id} role="note" className="whitespace-pre-line break-words border-b border-line bg-canvas px-4 py-2 text-xs leading-5 text-ink-2">{n.text}</li>
         ))}
-        {!list.length && <li className="rounded-lg border border-dashed border-line-strong px-4 py-6 text-center text-sm text-subtext">{t(status === 'WAITING' ? 'comments.emptyWaiting' : 'comments.empty')}</li>}
+        {!list.length && <li className="px-4 py-8 text-center text-[13px] text-subtext">{t(status === 'WAITING' ? 'comments.emptyWaiting' : 'comments.empty')}</li>}
         {list.map((thread) => {
           const { root, replies, element, carried, num } = thread;
           const open = p.selectedId === root.id;
           const kind = commentKind(root);
           const floor = multi ? floorName(root.floor_id) : undefined;
+          // one quiet line instead of a tag each: what it is about, then where it comes from
+          const about = element ? elementName(element, p.me)
+            : kind === 'element' ? t('comments.removedItem', { name: root.element?.name ?? t('comments.kind.element') })
+            : kind === 'general' ? t('comments.kind.general') : t('comments.kind.point');
+          const meta = [
+            about, floor,
+            carried && t('comments.fromVersion', { label: p.labels[root.design_version_id] ?? versionLabel(root.version_label, p.me) }),
+            root.addressed_in_version_id && t('comments.addressedIn', { label: p.labels[root.addressed_in_version_id] ?? '—' }),
+            !open && !!replies.length && t('comments.replies', { n: replies.length }),
+          ].filter(Boolean).join(' · ');
+          const product = root.proposed_product;
           return (
-            <li key={root.id} data-thread={root.id} className={`rounded-lg border bg-surface transition-colors ${open ? 'border-brand ring-2 ring-brand/15' : 'border-line hover:border-line-strong'}`}>
-              <button type="button" aria-expanded={open} className="w-full rounded-lg px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand" onClick={() => p.onSelect(open ? null : root.id)}>
-                <div className="flex items-start gap-2.5">
-                  <span aria-hidden className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-navy text-[11px] font-semibold text-surface">
-                    {initials(root.author.name)}
+            <li key={root.id} data-thread={root.id}
+              className={`relative border-b border-line transition-colors ${open ? 'bg-brand-soft/40 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-brand' : 'hover:bg-canvas'}`}>
+              <button type="button" aria-expanded={open} className="flex w-full items-start gap-2 px-4 py-2.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand" onClick={() => p.onSelect(open ? null : root.id)}>
+                {/* the same numbered dot as on the plan; a comment without a pin gets an empty one */}
+                {num != null
+                  ? <span role="img" aria-label={t('ws.pin', { n: num })} title={t('ws.pin', { n: num })} className={`mt-px flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums text-white ${root.status === 'RESOLVED' ? 'bg-green-600' : open ? 'bg-brand' : 'bg-rose-600'}`}>{num}</span>
+                  : <span aria-hidden className="mt-px h-[18px] w-[18px] shrink-0 rounded-full border border-dashed border-line-strong" />}
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="min-w-0 truncate text-xs font-semibold text-ink" title={root.author.name}>{root.author.name}</span>
+                    <Time iso={root.created_at} />
+                    <Status value={root.status} />
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="min-w-0 truncate text-[13px] font-semibold text-ink">{root.author.name}</p>
-                      <StatusChip kind="comment" value={root.status} size="sm" />
-                    </div>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-subtext">
-                      {num != null && <span className="font-semibold text-rose-600">{t('ws.pin', { n: num })}</span>}
-                      <span>{formatTime(root.created_at)}</span>
-                    </p>
-                    <p className="mt-1 whitespace-pre-line break-words text-[13px] leading-5 text-ink">{root.content}</p>
-                    {root.proposed_product && (
-                      <div className="mt-1.5">
-                        <p className="mb-1 text-[11px] font-medium text-subtext">{t('comments.suggested')}</p>
-                        <ProposalChip name={root.proposed_product.name} price={root.proposed_product.price} supplier={root.proposed_product.supplier_name}
-                          thumb={root.proposed_product.thumbnail_url} current={element?.product?.unit_price} unavailable={!root.proposed_product.available} />
-                      </div>
-                    )}
-                    {p.allow.respond && root.status === 'ADDRESSED' && !open && <p className="mt-1 text-xs font-medium text-accent-text">{t('comments.yourTurn')}</p>}
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {element ? <Tag>{elementName(element, p.me)}</Tag> : kind === 'element' ? <Tag>{t('comments.removedItem', { name: root.element?.name ?? t('comments.kind.element') })}</Tag> : kind === 'general' && <Tag>{t('comments.kind.general')}</Tag>}
-                      {floor && <Tag>{floor}</Tag>}
-                      {carried && <Tag>{t('comments.fromVersion', { label: p.labels[root.design_version_id] ?? versionLabel(root.version_label, p.me) })}</Tag>}
-                      {root.addressed_in_version_id && <Tag>{t('comments.addressedIn', { label: p.labels[root.addressed_in_version_id] ?? '—' })}</Tag>}
-                      {!!replies.length && <Tag>{t('comments.replies', { n: replies.length })}</Tag>}
-                    </div>
-                  </div>
-                </div>
+                  <span className={`mt-0.5 whitespace-pre-line text-[13px] leading-5 text-ink [overflow-wrap:anywhere] ${open ? 'block' : 'line-clamp-3'}`}>{root.content}</span>
+                  {product && !open && (
+                    <span className="mt-0.5 flex min-w-0 gap-1.5 text-xs text-ink-2">
+                      <span className="min-w-0 truncate" title={product.name}>{t('comments.suggested')}: {product.name}</span>
+                      <span className={`shrink-0 tabular-nums ${product.available ? 'font-medium text-ink' : 'text-rose-700'}`}>{product.available ? formatVnd(product.price) : t('drafts.noLongerAvailable')}</span>
+                    </span>
+                  )}
+                  <span className="mt-0.5 block text-[11px] leading-4 text-subtext [overflow-wrap:anywhere]">{meta}</span>
+                  {p.allow.respond && root.status === 'ADDRESSED' && !open && <span className="mt-0.5 block text-[11px] font-medium text-accent-text">{t('comments.yourTurn')}</span>}
+                </span>
               </button>
               {open && (
-                <div className="space-y-2 border-t border-line px-3 py-3">
-                  {replies.map((r) => (
-                    <div key={r.id} className="rounded-lg bg-canvas px-2.5 py-2 text-[13px]">
-                      <p><span className="font-medium text-ink">{r.author.name}</span><span className="ml-1.5 text-[11px] text-subtext">{formatTime(r.created_at)}</span></p>
-                      <p className="mt-0.5 whitespace-pre-line break-words text-ink-2">{r.content}</p>
-                    </div>
-                  ))}
-                  {p.allow.respond && root.status === 'ADDRESSED' && notYet !== root.id && (
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="primary" className="flex-1" onClick={() => p.onAccept(root.id)}>{t('comments.accept')}</Button>
-                      <Button size="sm" className="flex-1" onClick={() => setNotYet(root.id)}>{t('comments.notYet')}</Button>
-                    </div>
+                <div className="space-y-2 pb-3 pl-[42px] pr-4">
+                  {product && (
+                    <ProposalChip name={product.name} price={product.price} supplier={product.supplier_name}
+                      thumb={product.thumbnail_url} current={element?.product?.unit_price} unavailable={!product.available} />
                   )}
-                  {p.apply?.can(thread) && (
-                    <div className="space-y-1">
-                      <Button size="sm" variant="primary" block onClick={() => p.apply!.onApply(thread)}>{t('comments.apply')}</Button>
-                      <p className="text-[11px] leading-4 text-subtext">{t('comments.applyHint')}</p>
-                    </div>
-                  )}
-                  {p.allow.address && root.status === 'OPEN' && (
-                    <Button size="sm" block onClick={() => p.onAddress(root.id)}>{t('comments.markAddressed')}</Button>
+                  {!!replies.length && (
+                    <ul className="space-y-1.5 border-l-2 border-line pl-2.5">
+                      {replies.map((r) => (
+                        <li key={r.id} className="text-[13px] leading-5">
+                          <p className="flex items-center gap-1.5"><span className="min-w-0 truncate text-xs font-semibold text-ink">{r.author.name}</span><Time iso={r.created_at} /></p>
+                          <p className="whitespace-pre-line text-ink-2 [overflow-wrap:anywhere]">{r.content}</p>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                   {p.draftTick?.can(thread) && (
-                    <label className="flex items-start gap-2 text-[13px] text-ink-2">
-                      <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-line-strong accent-brand" checked={p.draftTick.checked(thread)} onChange={(e) => p.draftTick!.onToggle(thread, e.target.checked)} />
+                    <label className="flex items-start gap-2 text-xs leading-4 text-ink-2">
+                      <input type="checkbox" className="h-4 w-4 shrink-0 rounded border-line-strong accent-brand" checked={p.draftTick.checked(thread)} onChange={(e) => p.draftTick!.onToggle(thread, e.target.checked)} />
                       {t('comments.handledInDraft')}
                     </label>
                   )}
+                  {notYet !== root.id && (
+                    <div className="flex flex-wrap gap-1.5 empty:hidden">
+                      {p.allow.respond && root.status === 'ADDRESSED' && <>
+                        <button type="button" className={actBtn(true)} onClick={() => p.onAccept(root.id)}>{t('comments.accept')}</button>
+                        <button type="button" className={actBtn()} onClick={() => setNotYet(root.id)}>{t('comments.notYet')}</button>
+                      </>}
+                      {p.apply?.can(thread) && <button type="button" className={actBtn(true)} title={t('comments.applyHint')} onClick={() => p.apply!.onApply(thread)}>{t('comments.apply')}</button>}
+                      {p.allow.address && root.status === 'OPEN' && <button type="button" className={actBtn()} onClick={() => p.onAddress(root.id)}>{t('comments.markAddressed')}</button>}
+                    </div>
+                  )}
+                  {p.apply?.can(thread) && <p className="text-[11px] leading-4 text-subtext">{t('comments.applyHint')}</p>}
                   {notYet === root.id ? (
-                    <Composer autoFocus placeholder={t('comments.notYetPlaceholder')} label={t('comments.reopen')} onCancel={() => setNotYet(null)}
+                    <Composer key="notYet" autoFocus placeholder={t('comments.notYetPlaceholder')} label={t('comments.reopen')} onCancel={() => setNotYet(null)}
                       onSend={async (text) => { await p.onNotYet(root.id, text); setNotYet(null); }} />
                   ) : p.allow.reply && root.status !== 'RESOLVED' && (
-                    <Composer quiet rows={1} placeholder={t('comments.replyPlaceholder')} onSend={(text) => p.onReply(root.id, text)} />
+                    <Composer key="reply" placeholder={t('comments.replyPlaceholder')} onSend={(text) => p.onReply(root.id, text)} />
                   )}
                 </div>
               )}
@@ -234,11 +262,10 @@ export function CommentPanel(p: Props) {
       </ul>
 
       {p.closedNote ? (
-        <p role="status" className="shrink-0 border-t border-line bg-surface px-4 py-3 text-xs text-ink-2">{p.closedNote}</p>
+        <p role="status" className="shrink-0 border-t border-line bg-surface px-4 py-2.5 text-xs text-ink-2">{p.closedNote}</p>
       ) : p.allow.comment && (
-        <div className="shrink-0 border-t border-line bg-surface px-4 py-3">
-          <p className="mb-1.5 truncate text-xs font-medium text-ink-2">{t('comments.forGeneral')}</p>
-          <Composer compact hint={t('comments.hint')} placeholder={p.composerPlaceholder} onSend={p.onCreate} />
+        <div className="shrink-0 border-t border-line bg-surface px-3 py-2.5">
+          <Composer hint={`${t('comments.forGeneral')}. ${t('comments.hint')}`} placeholder={p.composerPlaceholder} onSend={p.onCreate} />
         </div>
       )}
     </div>

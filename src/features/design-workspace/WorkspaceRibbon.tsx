@@ -34,12 +34,12 @@ interface Props {
   /** Furniture and lights layers (2D and 3D, view only). Lights on turns furniture on too. */
   layers: { furniture: boolean; lights: boolean; onFurniture: (v: boolean) => void; onLights: (v: boolean) => void };
   /** Night view and ceiling (3D, remembered for the tab). */
-  scene?: { night: boolean; ceiling: boolean; ceilingOff: boolean; onNight: () => void; onCeiling: () => void; highQuality: boolean; onQuality: () => void; overview: boolean; onOverview: () => void } | null;
+  scene?: { night: boolean; ceiling: boolean; /** Why the ceiling view is off (whole house, Compare); null = available. */ ceilingOff: string | null; onNight: () => void; onCeiling: () => void; highQuality: boolean; onQuality: () => void; overview: boolean; onOverview: () => void } | null;
   /** Comment mode (shortcut C): clicks on the drawing open a comment box. null = viewer can't comment. */
   comment: { on: boolean; toggle: () => void } | null;
-  /** "Show designers": who is in charge of each room, as chips on the 2D plan and a legend (2D only). null = hidden. */
+  /** "Show designers": who is in charge of each room, as a legend, plus chips on the 2D plan. null = hidden. */
   designers?: { on: boolean; toggle: () => void } | null;
-  /** Compare switch and version picker (2D); null when there is nothing to compare with. options: newest first. */
+  /** Compare switch and version picker (2D and 3D); null when there is nothing to compare with. options: newest first. */
   compare: { on: boolean; toggle: () => void; selected: CompareOption; options: CompareOption[]; onPick: (id: string) => void } | null;
   exports: ExportAction[];
 }
@@ -114,8 +114,7 @@ export function WorkspaceRibbon({ plan, has3d, mode, onMode, nav, onNav, house, 
     display: (plan.layers || (has3d && scene) || designers) && (
       <Group label={t('ws.ribbon.display')}>
         {designers && (
-          <Tool label={t('ws.showDesigners')} title={in2d ? t('ws.showDesigners') : offIn(t('ws.showDesigners'), t('ws.only2d'))}
-            pressed={in2d && designers.on} disabled={!in2d} onClick={designers.toggle}><Users aria-hidden className={icon} /></Tool>
+          <Tool label={t('ws.showDesigners')} title={t('ws.showDesignersHint')} pressed={designers.on} onClick={designers.toggle}><Users aria-hidden className={icon} /></Tool>
         )}
         {plan.layers && <>
           <Tool label={t('ws.showFurniture')} pressed={layers.furniture} onClick={() => layers.onFurniture(!layers.furniture)}><Armchair aria-hidden className={icon} /></Tool>
@@ -124,8 +123,8 @@ export function WorkspaceRibbon({ plan, has3d, mode, onMode, nav, onNav, house, 
         </>}
         {has3d && scene && <>
           <Tool label={t('ws.lights')} title={in2d ? offIn(t('ws.lights'), only3d) : t('ws.lightsHint')} pressed={scene.night} disabled={in2d} onClick={scene.onNight}><Moon aria-hidden className={icon} /></Tool>
-          <Tool label={t('ws.ceiling')} title={in2d ? offIn(t('ws.ceiling'), only3d) : t(scene.ceilingOff ? 'scene.ceilingOffInHouse' : 'ws.ceilingHint')}
-            pressed={scene.ceiling} disabled={in2d || scene.ceilingOff} onClick={scene.onCeiling}>
+          <Tool label={t('ws.ceiling')} title={in2d ? offIn(t('ws.ceiling'), only3d) : scene.ceilingOff ?? t('ws.ceilingHint')}
+            pressed={scene.ceiling} disabled={in2d || !!scene.ceilingOff} onClick={scene.onCeiling}>
             <House aria-hidden className={icon} />
           </Tool>
           <Tool label={t('ws.overview')} title={in2d ? offIn(t('ws.overview'), only3d) : t('ws.overviewHint')}
@@ -141,9 +140,8 @@ export function WorkspaceRibbon({ plan, has3d, mode, onMode, nav, onNav, house, 
           <Tool label={t('ws.commentMode')} title={t('ws.commentModeHint')} keys="c" pressed={comment.on} onClick={comment.toggle}><MapPin aria-hidden className={icon} /></Tool>
         )}
         {plan.compare && compare && <>
-          <Tool label={t('ws.compareWith', { label: compare.selected.label })} title={in2d ? t('ws.compareWith', { label: compare.selected.label }) : offIn(t('compare.title'), t('ws.only2d'))}
-            pressed={in2d && compare.on} disabled={!in2d} onClick={compare.toggle}><GitCompare aria-hidden className={icon} /></Tool>
-          {in2d && (
+          <Tool label={t('ws.compareWith', { label: compare.selected.label })} pressed={compare.on} onClick={compare.toggle}><GitCompare aria-hidden className={icon} /></Tool>
+          {(in2d || compare.on) && (
             <Dropdown label={t('ws.compareVersion')} align="left" className={ribbonOutline}
               button={<>{compare.selected.label}<ChevronDown aria-hidden className="h-3.5 w-3.5 text-subtext" /></>}>
               {(close) => compare.options.map((o) => (

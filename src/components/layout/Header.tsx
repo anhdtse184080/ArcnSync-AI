@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Bell, ChevronDown, LogOut } from 'lucide-react';
+import { ChevronDown, LogOut } from 'lucide-react';
 import { Button, Logo } from '@/components/common';
 import { roleBadgeClass } from '@/components/ui/status';
 import { t } from '@/i18n';
@@ -39,19 +39,13 @@ function useOutside(open: boolean, close: () => void) {
   return ref;
 }
 
-/** Role chip, notification bell and avatar menu. Shared by the app Header and the design workspace bar. */
+/** Role chip and avatar menu. Shared by the app Header and the design workspace bar. */
 export function UserMenus({ role, showBadge = true }: { role: UserRole; showBadge?: boolean }) {
   const navigate = useNavigate();
   const currentUser = getCurrentUser();
   const config = ROLE_CONFIG[role];
   const [accountOpen, setAccountOpen] = useState(false);
-  const [notifOpen, setNotifOpen] = useState(false);
   const menuRef = useOutside(accountOpen, () => setAccountOpen(false));
-  const notifRef = useOutside(notifOpen, () => setNotifOpen(false));
-
-  // Notification API is not wired here yet; keep the menu empty rather than showing sample data.
-  const notifications: { id: string; title: string; time: string; unread: boolean }[] = [];
-  const unreadCount = 0;
 
   const initials = role === 'admin' ? 'AD'
     : currentUser?.name
@@ -63,39 +57,6 @@ export function UserMenus({ role, showBadge = true }: { role: UserRole; showBadg
       {showBadge && (
         <span className={`select-none rounded-full px-3 py-1 text-xs font-semibold ${roleBadgeClass(role)}`}>{config.badge}</span>
       )}
-
-      <div className="relative" ref={notifRef}>
-        <button
-          type="button"
-          onClick={() => setNotifOpen((o) => !o)}
-          aria-expanded={notifOpen}
-          aria-label="Open notifications menu"
-          title="Notifications"
-          className={`relative flex h-8.5 w-8.5 cursor-pointer items-center justify-center rounded-full border border-line transition focus-visible:outline-2 focus-visible:outline-brand ${notifOpen ? 'bg-sand-100 text-ink' : 'text-slate-700 hover:bg-sand-50'}`}
-        >
-          <Bell className="h-4 w-4" />
-          {unreadCount > 0 && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-brand" />}
-        </button>
-
-        {notifOpen && (
-          <div className="absolute right-0 top-11 z-[80] w-80 rounded-card border border-line bg-surface p-4 shadow-float sm:w-96">
-            <div className="flex items-center justify-between border-b border-line pb-3">
-              <h3 className="text-sm font-bold text-ink">Notifications</h3>
-            </div>
-            <div className="mt-1 divide-y divide-slate-100">
-              {notifications.length === 0 ? <p className="py-5 text-center text-sm text-slate-500">{t('header.noNotifications')}</p> : notifications.map((item) => (
-                <div key={item.id} className="flex items-start justify-between gap-3 py-3 first:pt-2 last:pb-1">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold leading-snug text-slate-800">{item.title}</p>
-                    <p className="mt-1 text-[11px] text-subtext">{item.time}</p>
-                  </div>
-                  {item.unread && <div className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand" />}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
 
       <div className="relative" ref={menuRef}>
         <button

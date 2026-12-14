@@ -30,3 +30,6 @@ export const ribbonBtn = (on = false) =>
 
 /** Outline dropdown trigger in the ribbon (cut level, compare version), 32px tall. */
 export const ribbonOutline = `${base} h-8 border border-line bg-surface px-2 text-ink hover:border-line-strong hover:bg-canvas`;
+
+/** Icon send button inside a comment box. */
+export const sendBtn = `${base} h-7 w-7 bg-brand text-surface hover:bg-brand-hover disabled:bg-line-strong disabled:opacity-60`;

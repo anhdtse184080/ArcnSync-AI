@@ -10,12 +10,12 @@ import { door, floorOf, furnitureLeds, skirting, wallMaterial, windowUnit } from
 import type { StyleLook } from './styleLook';
 import { getRoomBoundary } from './rooms';
 import { changeMarks3d, disposeMarks3d } from './compare3d';
-import type { Change3D } from './compareMarks';
+import type { Change3D, ItemBox } from './compareMarks';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ApiError, fetchBlobUrl } from '@/services/authService';
 import { t } from '@/i18n';
 import { designApi } from './designApi';
-import { fitLightModel, isApiModelPath } from './logic';
+import { fitLightModel, isApiModelPath, mountOverride, mountY } from './logic';
 import { floorSlabs, holesIn, pickLamps, polyBox, railingSegments, STAIR_STEPS, stairFlights, stairOpenings, stairSteps } from './structure';
 import type { Box2D } from './structure';
 import { ceilingHeight, MAX_ZOOM, MIN_ZOOM, STAGE_BG, wheelFactor } from './view';
@@ -33,6 +33,8 @@ export interface Scene3DHandle {
   zoomBy(k: number): void;
   /** Moves the camera close to a point of the plan (DXF metres). */
   focusAt(x: number, y: number): void;
+  /** Frames an item (and its old place) from the side that shows it best. room: the middle of its room, the side its front faces. */
+  focusItem(boxes: ItemBox[], room?: Pt): void;
   /** Download .glb / save .png: only the project's designer (can('exportFiles')); the caller decides. */
   exportGlb(): void;
   savePng(): void;
@@ -46,7 +48,7 @@ interface Props {
   selectedId: string | null;
   /** Items outlined in amber: an AI option's line under the pointer, items picked with Shift+click. */
   highlightIds?: readonly string[];
-  /** Compare: numbered changes drawn on this floor (outlines, old places, arrows, arcs, floating labels). */
+  /** Compare: numbered changes drawn on this floor (old places, arrows, arcs; an outline and a label on the picked one). */
   changes?: Change3D[];
   onPick: (e: DesignElement | null, at: ClickPoint) => void;
   fileName: string;
@@ -93,6 +95,8 @@ interface Ctx {
   marks: THREE.BoxHelper[];
   /** Compare outlines, one per changed item, in the change colour. */
   changeBoxes: THREE.BoxHelper[];
+  /** Compare: the numbers, arrows and old places of changeMarks3d. */
+  compareMarks: THREE.Object3D | null;
   roomMark: THREE.Mesh | null;
   models: Map<string, Promise<GLTF>>;
 }
@@ -316,11 +320,33 @@ type Lamp = THREE.SpotLight;
  * albedo capped below white; only glass-like surfaces (see-through and light) stay transparent.
  */
 const MAX_ALBEDO = 0.82;
+/**
+ * Some exported models carry no normals, or zero-length ones. The ambient occlusion pass reads them, gets NaN and paints
+ * the whole item black (high quality, camera low). Done once per geometry: it is shared by every item with that model.
+ */
+function ensureNormals(geo: THREE.BufferGeometry) {
+  if (geo.userData.normalsChecked) return;
+  geo.userData.normalsChecked = true;
+  const n = geo.attributes.normal;
+  if (!n) { geo.computeVertexNormals(); return; }
+  const empty: number[] = [];
+  for (let i = 0; i < n.count; i++) if (!(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) > 1e-4)) empty.push(i);
+  if (!empty.length) return;
+  // only the empty ones are filled in, from the triangles around them
+  const calc = new THREE.BufferGeometry();
+  calc.setAttribute('position', geo.attributes.position);
+  calc.setIndex(geo.index);
+  calc.computeVertexNormals();
+  const c = calc.attributes.normal;
+  for (const i of empty) n.setXYZ(i, c.getX(i), c.getY(i), c.getZ(i));
+  n.needsUpdate = true;
+}
 /** Floor cabinets that make one worktop. */
 const KITCHEN_RUN = new Set(['KITCHEN_BASE', 'KITCHEN_COUNTER', 'KITCHEN_ISLAND']);
 function tameModel(root: THREE.Object3D, light: boolean) {
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
+    ensureNormals(o.geometry);
     let glow = false;
     const fix = (m: THREE.Material): THREE.Material => {
       let std: THREE.MeshStandardMaterial;
@@ -445,6 +471,67 @@ function clearestView(c: Ctx, eye: THREE.Vector3) {
   return { dir, back: free(dir.clone().negate()) };
 }
 
+/**
+ * Where to look at an item from: near enough to fill a good part of the frame, from its front and a little to the side,
+ * and where the fewest walls and other items stand in between. Other items count as their boxes, which keeps this quick.
+ */
+function bestItemView(c: Ctx, boxes: ItemBox[], base: number, room?: Pt): { eye: THREE.Vector3; target: THREE.Vector3 } {
+  c.content.updateMatrixWorld(true);
+  const bb = new THREE.Box3();
+  for (const b of boxes) {
+    const r = THREE.MathUtils.degToRad(b.rot), cos = Math.abs(Math.cos(r)), sin = Math.abs(Math.sin(r));
+    const hx = (b.w * cos + b.d * sin) / 2, hz = (b.w * sin + b.d * cos) / 2;
+    bb.expandByPoint(new THREE.Vector3(b.x - hx, base + b.z, -b.y - hz)).expandByPoint(new THREE.Vector3(b.x + hx, base + b.z + b.h, -b.y + hz));
+  }
+  const target = bb.getCenter(new THREE.Vector3()), size = bb.getSize(new THREE.Vector3());
+  target.y += 0.12; // room for the label over the item
+  const half = THREE.MathUtils.degToRad(c.camera.fov) / 2;
+  const fit = Math.atan(Math.tan(half) * Math.min(1, c.camera.aspect));
+  // a small item still shows some of its room
+  const dist = Math.max(3, (size.length() / 2 / Math.sin(fit)) * 1.45);
+
+  // front: the depth side that faces the middle of the room
+  const b0 = boxes[0], r0 = THREE.MathUtils.degToRad(b0.rot);
+  let front = Math.atan2(-Math.cos(r0), Math.sin(r0));
+  if (room && Math.cos(front) * (room[0] - b0.x) + Math.sin(front) * (room[1] - b0.y) < 0) front += Math.PI;
+
+  const solids: THREE.Object3D[] = [], others: THREE.Box3[] = [];
+  const own = bb.clone().expandByScalar(0.02);
+  const collect = (o: THREE.Object3D) => {
+    if (!o.userData.elementId) {
+      if ((o as THREE.Mesh).isMesh) solids.push(o);
+      o.children.forEach(collect);
+      return;
+    }
+    const b = new THREE.Box3().setFromObject(o);
+    // the item itself, and what stands around it (a table in its chairs), does not hide it
+    if (!b.isEmpty() && !own.containsPoint(b.getCenter(new THREE.Vector3()))) others.push(b.expandByScalar(-0.02));
+  };
+  collect(c.content);
+
+  const pts = [0.15, 0.85].flatMap((x) => [0.2, 0.9].flatMap((y) => [0.15, 0.85].map((z) =>
+    new THREE.Vector3(bb.min.x + size.x * x, bb.min.y + size.y * y, bb.min.z + size.z * z))));
+  const ray = new THREE.Raycaster(), hit = new THREE.Vector3(), dir = new THREE.Vector3();
+  const seen = (eye: THREE.Vector3) => pts.filter((p) => {
+    const far = dir.copy(p).sub(eye).length();
+    ray.set(eye, dir.normalize());
+    ray.far = far - 0.08;
+    if (others.some((b) => b.containsPoint(eye) || (ray.ray.intersectBox(b, hit) && hit.distanceTo(eye) < ray.far))) return false;
+    return !ray.intersectObjects(solids, false).length;
+  }).length / pts.length;
+
+  let best = -Infinity, eye = new THREE.Vector3();
+  for (const el of [24, 36, 50]) {
+    for (const side of [25, -25, 0, 50, -50, 75, -75, 110, -110, 145, -145, 180]) {
+      const a = front + THREE.MathUtils.degToRad(side), e = THREE.MathUtils.degToRad(el);
+      const p = new THREE.Vector3(Math.cos(a) * Math.cos(e), Math.sin(e), -Math.sin(a) * Math.cos(e)).multiplyScalar(dist).add(target);
+      const score = seen(p) * 3 - Math.abs(Math.abs(side) - 25) / 90 - Math.abs(el - 36) / 40;
+      if (score > best) { best = score; eye = p; }
+    }
+  }
+  return { eye, target };
+}
+
 /** Move along the view line, inside the limits OrbitControls enforces on its next update. */
 function dolly(c: Ctx, k: number) {
   const offset = c.camera.position.clone().sub(c.controls.target);
@@ -452,14 +539,6 @@ function dolly(c: Ctx, k: number) {
   c.camera.position.copy(c.controls.target).add(offset.setLength(len));
   c.controls.update();
 }
-
-const mountOverride = (e: DesignElement) => e.overrides?.mountHeight ?? (e.product?.specifications?.mountHeight as number | undefined);
-const mountY = (e: DesignElement, wallH: number, h: number) => {
-  if (e.element_type === 'FURNITURE') return 0;
-  const m = mountOverride(e);
-  if (m != null) return m;
-  return e.element_type === 'LIGHTING' ? wallH - h : 1.2;
-};
 
 type ModelIssue = 'blocked' | 'missing';
 /** Meshopt: models compressed with gltf-transform (--compress meshopt) load several times smaller. */
@@ -734,7 +813,16 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, c
     if (c.quality === 'high') {
       // AO only when standing in a room: seen from above, its sampling speckles the long wall edges
       c.post.gtao.enabled = c.camera.position.y - c.controls.target.y < 2.5;
+      // Compare's numbers go on top of the finished picture: corner shading and night light must not darken them
+      const marks = c.compareMarks;
+      if (marks) marks.visible = false;
       c.post.composer.render();
+      if (marks) {
+        marks.visible = true;
+        c.renderer.autoClear = false;
+        c.renderer.render(marks, c.camera);
+        c.renderer.autoClear = true;
+      }
     }
     else c.renderer.render(c.scene, c.camera);
   };
@@ -838,7 +926,7 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, c
     post.setSize(el.clientWidth, el.clientHeight, pixelRatioFor(quality0));
     const blob = blobShadow();
     scene.add(blob);
-    ctx.current = { renderer, scene, camera, controls, content, ceiling: ceilingGroup, hemi, sun, post, quality: quality0, overview: false, blob, helper: null, marks: [], changeBoxes: [], roomMark: null, models: new Map() };
+    ctx.current = { renderer, scene, camera, controls, content, ceiling: ceilingGroup, hemi, sun, post, quality: quality0, overview: false, blob, helper: null, marks: [], changeBoxes: [], compareMarks: null, roomMark: null, models: new Map() };
     fitKey.current = '';
 
     // Capture on the wrapper, ahead of OrbitControls on the canvas: same sensitivity as 2D, one step per frame.
@@ -1120,7 +1208,7 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, c
     const c = ctx.current!;
     const list: Change3D[] = changeKey ? JSON.parse(changeKey) : [];
     if (!list.length) return;
-    const byId = new Map(list.filter((m) => m.toId).map((m) => [m.toId!, m]));
+    const byId = new Map(list.filter((m) => m.toId && m.active).map((m) => [m.toId!, m]));
     c.content.traverse((o) => {
       const m = byId.get(o.userData.elementId);
       if (!m) return;
@@ -1132,7 +1220,9 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, c
     });
     const g = changeMarks3d(list, baseRef.current);
     c.scene.add(g);
+    c.compareMarks = g;
     return () => {
+      c.compareMarks = null;
       for (const b of c.changeBoxes) { c.scene.remove(b); b.dispose(); }
       c.changeBoxes = [];
       c.scene.remove(g);
@@ -1156,6 +1246,14 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, c
       const b = baseRef.current;
       c.controls.target.set(x, b + 0.8, -y);
       c.camera.position.set(x + 1.2, b + 3.4, -y + 2.4);
+      c.controls.update();
+    },
+    focusItem(boxes, room) {
+      const c = ctx.current;
+      if (!c || !boxes.length) return;
+      const { eye, target } = bestItemView(c, boxes, baseRef.current, room);
+      c.controls.target.copy(target);
+      c.camera.position.copy(eye);
       c.controls.update();
     },
     exportGlb() {

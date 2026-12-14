@@ -40,8 +40,8 @@ function arcShape(x: number, y: number, fromDeg: number, toDeg: number, r: numbe
 }
 
 /** The number in a coloured disc, then the label, on a white pill: a sprite that always faces the camera. */
-function badge(n: number, label: string, color: string, active: boolean) {
-  const px = 64, font = `600 ${px * 0.5}px system-ui, sans-serif`;
+function badge(n: number, label: string, color: string, active: boolean, dim = false) {
+  const px = 64, font = `500 ${px * 0.44}px system-ui, sans-serif`;
   const probe = document.createElement('canvas').getContext('2d')!;
   probe.font = font;
   const textW = label ? probe.measureText(label).width + px * 0.45 : 0;
@@ -69,7 +69,7 @@ function badge(n: number, label: string, color: string, active: boolean) {
   g.textBaseline = 'middle';
   g.fillText(String(n), 4 + r, 4 + r + 1);
   if (label) {
-    g.fillStyle = color;
+    g.fillStyle = '#2b3445';
     g.font = font;
     g.textAlign = 'left';
     g.fillText(label, 4 + px + px * 0.15, 4 + r + 1);
@@ -77,10 +77,10 @@ function badge(n: number, label: string, color: string, active: boolean) {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   // same size on screen however far the camera is: readable in the overview and up close
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, sizeAttenuation: false }));
-  const hgt = active ? 0.06 : 0.042;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, toneMapped: false, transparent: true, opacity: dim ? 0.4 : 1, sizeAttenuation: false }));
+  const hgt = active ? 0.032 : 0.028;
   sp.scale.set((hgt * cv.width) / cv.height, hgt, 1);
-  sp.renderOrder = ORDER + 2;
+  sp.renderOrder = ORDER + (active ? 3 : 2);
   return sp;
 }
 
@@ -95,29 +95,30 @@ export function changeMarks3d(changes: Change3D[], base: number) {
   const y = base + LIFT;
   for (const c of changes) {
     if (c.ghost) {
-      const { x, y: gy, rot, w, d, h } = c.ghost;
+      const { x, y: gy, z, rot, w, d, h } = c.ghost;
       const geo = new THREE.BoxGeometry(w, h, d);
       const box = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: c.color, transparent: true, opacity: 0.16, depthWrite: false }));
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: c.color, transparent: true, opacity: 0.8, depthTest: false }));
       for (const o of [box, edges]) {
-        o.position.set(x, base + h / 2, -gy);
+        o.position.set(x, base + z + h / 2, -gy);
         o.rotation.y = (rot * Math.PI) / 180;
         o.renderOrder = ORDER;
         g.add(o);
       }
     }
-    if (c.from && Math.hypot(c.at.x - c.from.x, c.at.y - c.from.y) > 0.05) {
+    // arrows and arcs on the picked change only: they are drawn over the walls and would look like the next room's
+    if (c.active && c.from && Math.hypot(c.at.x - c.from.x, c.at.y - c.from.y) > 0.05) {
       const m = flat(arrowShape(c.from, c.at, 0.12), c.color);
       m.position.y = y;
       g.add(m);
     }
-    if (c.turn && Math.abs(((((c.turn.to - c.turn.from) % 360) + 540) % 360) - 180) >= 0.5) {
+    if (c.active && c.turn && Math.abs(((((c.turn.to - c.turn.from) % 360) + 540) % 360) - 180) >= 0.5) {
       const m = flat(arcShape(c.at.x, c.at.y, c.turn.from, c.turn.to, c.turn.r + 0.15), c.color);
       m.position.y = y + 0.002;
       g.add(m);
     }
-    const sp = badge(c.n, c.label, c.color, c.active);
-    sp.position.set(c.at.x, base + c.h + 0.35, -c.at.y);
+    const sp = badge(c.n, c.label, c.color, c.active, c.dim);
+    sp.position.set(c.at.x, base + c.top + (c.top > 2.2 ? 0.1 : 0.3), -c.at.y);
     g.add(sp);
   }
   return g;

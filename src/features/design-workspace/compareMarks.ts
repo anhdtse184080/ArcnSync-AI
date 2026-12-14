@@ -46,11 +46,11 @@ const turnOf = (a: number, b: number) => {
   return Math.round(d * 10) / 10;
 };
 
-/** Name of the room a point is in, or null. */
-export function roomAt(scene: SceneJson, p: { x: number; y: number }): string | null {
+/** The room a point is in, or null. */
+export function roomAt(scene: SceneJson, p: { x: number; y: number }): SceneJson['rooms'][number] | null {
   for (const r of scene.rooms) {
     const loop = getRoomBoundary(scene, r);
-    if (loop && pointInLoop([p.x, p.y] as Pt, loop)) return r.name;
+    if (loop && pointInLoop([p.x, p.y] as Pt, loop)) return r;
   }
   return null;
 }
@@ -68,7 +68,7 @@ export function changeMarks(diff: VersionComparison, a: DesignElement[], b: Desi
     if (!e) return null;
     const at = { x: e.position.x, y: e.position.y };
     return {
-      kind, turnedOnly: false, fromId: from?.id ?? null, toId: to?.id ?? null, name: e.name, room: roomAt(scene, at), at, from: null,
+      kind, turnedOnly: false, fromId: from?.id ?? null, toId: to?.id ?? null, name: e.name, room: roomAt(scene, at)?.name ?? null, at, from: null,
       dx: 0, dy: 0, turn: 0, rotFrom: from?.position.rotation_deg ?? e.position.rotation_deg, rotTo: e.position.rotation_deg,
       size: from && to && (from.width_mm !== to.width_mm || from.depth_mm !== to.depth_mm) ? { from: [from.width_mm, from.depth_mm], to: [to.width_mm, to.depth_mm] } : null,
       product: from && to && (from.product?.id ?? null) !== (to.product?.id ?? null) ? { from: from.product?.name ?? null, to: to.product?.name ?? null } : null,
@@ -90,9 +90,13 @@ export function changeMarks(diff: VersionComparison, a: DesignElement[], b: Desi
     m.turnedOnly = !shifted && m.turn !== 0;
     out.push(m);
   }
-  for (const r of diff.replaced) { const m = base('replaced', byA.get(r.from.id), byB.get(r.to.id)); if (m) out.push(m); }
+  // the same item can be moved and changed at once: one mark per item, the move wins (it carries the product too)
+  for (const r of diff.replaced) {
+    if (out.some((o) => o.toId === r.to.id)) continue;
+    const m = base('replaced', byA.get(r.from.id), byB.get(r.to.id));
+    if (m) out.push(m);
+  }
   for (const r of diff.overrides_changed) {
-    // the same item can be moved and changed at once: one mark per item, the move wins
     if (out.some((o) => o.toId === r.to.id)) continue;
     const m = base('changed', byA.get(r.from.id), byB.get(r.to.id));
     if (m) out.push(m);
@@ -100,6 +104,31 @@ export function changeMarks(diff: VersionComparison, a: DesignElement[], b: Desi
   // reading order: top to bottom, then left to right, in rows of half a metre
   out.sort((p, q) => Math.round(q.at.y * 2) - Math.round(p.at.y * 2) || p.at.x - q.at.x);
   return out.map((m, i) => ({ ...m, n: i + 1 }));
+}
+
+/** Changes that read the same (four chairs given one product, in one room): one number and one line in the list. */
+export interface ChangeGroup {
+  n: number;
+  kind: DiffKind;
+  name: string;
+  room: string | null;
+  detail: string;
+  /** Their `n` is the group's. */
+  marks: ChangeMark[];
+}
+
+/** Marks put together by room, then by what they say, numbered in that order. Rooms keep the order of the marks; no room comes last. */
+export function groupMarks(marks: ChangeMark[], nameOf: (m: ChangeMark) => string, detailOf: (m: ChangeMark) => string): ChangeGroup[] {
+  const rooms = new Map<string | null, Map<string, ChangeGroup>>();
+  for (const m of marks) {
+    const name = nameOf(m), detail = detailOf(m), key = JSON.stringify([m.kind, name, detail]);
+    const inRoom = rooms.get(m.room) ?? rooms.set(m.room, new Map()).get(m.room)!;
+    const g = inRoom.get(key);
+    if (g) g.marks.push(m);
+    else inRoom.set(key, { n: 0, kind: m.kind, name, room: m.room, detail, marks: [m] });
+  }
+  const order = [...rooms.keys()].sort((a, b) => Number(a === null) - Number(b === null));
+  return order.flatMap((r) => [...rooms.get(r)!.values()]).map((g, i) => ({ ...g, n: i + 1, marks: g.marks.map((m) => ({ ...m, n: i + 1 })) }));
 }
 
 const signed = (v: number) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0');
@@ -127,21 +156,26 @@ export function changesCsv(marks: ChangeMark[], kindLabel: (k: DiffKind) => stri
 }
 
 /** A change as the 3D view draws it: on the floor of the version on the right, positions in DXF metres. */
+/** Space an item takes in 3D. x, y: plan; z: its underside over the floor; metres, degrees. */
+export interface ItemBox { x: number; y: number; z: number; rot: number; w: number; d: number; h: number }
+
 export interface Change3D {
   n: number;
   color: string;
-  /** Item on the right outlined in the change's colour (null: removed). */
+  /** Item on the right, outlined while picked (null: removed). */
   toId: string | null;
   at: { x: number; y: number };
   /** Old place of a move: arrow on the floor from there. */
   from: { x: number; y: number } | null;
   /** Turn, degrees: arc on the floor around the item. r: metres. */
   turn: { from: number; to: number; r: number } | null;
-  /** Old footprint (removed or moved): a faint block where the item was. h: metres. */
-  ghost: { x: number; y: number; rot: number; w: number; d: number; h: number } | null;
-  /** Height of the item (metres): the floating label sits over it. */
-  h: number;
-  /** Floating text after the number: ΔX / ΔY, the turn, old → new product. */
+  /** Old footprint (removed or moved): a faint block where the item was. */
+  ghost: ItemBox | null;
+  /** Top of the item over the floor (metres): the floating label sits over it. */
+  top: number;
+  /** Floating text after the number: only on the picked change, the others are just a number. */
   label: string;
   active: boolean;
+  /** Another change is picked: this one steps back. */
+  dim?: boolean;
 }

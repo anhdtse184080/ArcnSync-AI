@@ -409,7 +409,7 @@ export function WorkspacePage() {
   /** Compare was opened from the 3D view: it starts on its 3D view. */
   const [compare3d, setCompare3d] = useState(false);
   const keys = useRef({ overlay: false, comparing: false, drawer: false, in3d: false });
-  useEffect(() => { keys.current = { overlay: !!(quick || hint), comparing: (!!compareParam || mergeCompare) && tab === '2d', drawer: !!drawer && narrow, in3d: tab === '3d' }; });
+  useEffect(() => { keys.current = { overlay: !!(quick || hint), comparing: (!!compareParam || mergeCompare) && tab === '2d', drawer: !!drawer && narrow, in3d: tab === '3d' || (compare3d && !!compareParam && version?.version_type === 'RENDER_3D') }; });
   const zoomCanvas = useCallback((k: number) => (keys.current.in3d ? sceneRef.current : planRef.current)?.zoomBy(k), []);
   const fitCanvas = useCallback(() => { if (keys.current.in3d) sceneRef.current?.resetView(); else setView2d(null); }, []);
   // A pinch over the toolbar or a popover must not zoom the page either. Inside the drawing, Plan2D and Scene3D zoom it.
@@ -451,8 +451,8 @@ export function WorkspacePage() {
   const [draft, setDraft] = useState<Patches>({});
   /** Items whose product the backend said is no longer sold (422 PRODUCTS_UNAVAILABLE on approve), for this version. */
   const [discontinuedIds, setDiscontinuedIds] = useState<string[]>([]);
-  /** "Show designers" (2D): room chips and the legend. On by default for the homeowner, off for the team. */
-  const [showDesigners, setShowDesigners] = useState(viewer.role === 'homeowner');
+  /** "Show designers": the legend in 2D and 3D, the room chips on the 2D plan and, for the homeowner, avatars in the room list. */
+  const [showDesigners, setShowDesigners] = useState(false);
   /** Designer picked in the legend: their rooms are tinted in the plan and the tree. */
   const [legendDesigner, setLegendDesigner] = useState<string | null>(null);
   const projectRole = project ? resolveProjectRole(project, viewer.id) : null;
@@ -722,6 +722,8 @@ export function WorkspacePage() {
 
   // compare: default to the version just before the one being viewed, same stage
   const compareOn = !!compareParam && tab === '2d' && !!compareTarget && !mergeCompare;
+  /** Compare shows the newer version in 3D: the toolbar's 2D / 3D switch and its 3D tools work on it. */
+  const compare3dOn = compareOn && isRender && compare3d;
   const mergeCompareOn = mergeCompare && tab === '2d';
 
   const threadFloor = (x: CommentThread) => x.element?.floor_id ?? x.root.floor_id;
@@ -765,9 +767,9 @@ export function WorkspacePage() {
   const lead = project.designer ? { id: project.designer.id, name: project.designer.fullName } : null;
   const roomTeam = roomDesigners(rooms, work.assignments, lead, team);
   const designerOf = (roomId: string | null | undefined) => (roomId ? roomTeam.byRoom.get(roomId) ?? null : null);
-  const designersOn = showDesigners && tab === '2d' && roomTeam.byRoom.size > 0;
+  const designersOn = showDesigners && roomTeam.byRoom.size > 0;
   const legendRow = designersOn ? roomTeam.legend.find((r) => r.designer.id === legendDesigner) ?? null : null;
-  const roomChips: RoomChip[] | undefined = designersOn ? rooms.flatMap((r) => {
+  const roomChips: RoomChip[] | undefined = designersOn && tab === '2d' ? rooms.flatMap((r) => {
     const d = designerOf(r.room_id);
     if (!d) return [];
     const short = shortName(d.name);
@@ -896,14 +898,15 @@ export function WorkspacePage() {
   const startCompare = (id: string) => {
     if (holdQuick()) return;
     patchCanvas({ commentMode: false, quick: null, hint: null });
-    // from the 3D view, Compare opens on its 3D view; the 2D plan is one click away in the change list
-    if (!compareParam) setCompare3d(tab === '3d');
+    // from the 3D view, Compare opens on its 3D view; the toolbar's switch shows the 2D plans
+    if (!compareOn) setCompare3d(tab === '3d');
     setTab('2d');
     setMergeCompare(false);
     setCompareParam(id);
   };
-  /** Back to the single drawing, framed like Fit, or on the selected room. */
+  /** Back to the single drawing, framed like Fit, or on the selected room; in 3D when Compare was in 3D. */
   const stopCompare = () => {
+    if (compare3dOn) setTab('3d');
     setCompareParam(null);
     setView2d(room ? roomView(room) : null);
   };
@@ -1377,6 +1380,8 @@ export function WorkspacePage() {
     ] : []),
   ];
 
+  /** Compare's change list is the right part of the canvas: the floating tools end at its left edge. */
+  const listInset = compareOn ? 'lg:right-[336px] xl:right-[356px]' : mergeCompareOn ? 'lg:right-[272px]' : '';
   const drawerCls = (side: 'left' | 'right') =>
     `fixed inset-y-0 ${side === 'left' ? 'left-0' : 'right-0'} ${Z.drawer} min-h-0 bg-surface shadow-float outline-none transition-transform motion-reduce:transition-none lg:static lg:z-auto lg:translate-x-0 lg:shadow-none ${drawer === side ? 'translate-x-0' : side === 'left' ? '-translate-x-full' : 'translate-x-full'}`;
 
@@ -1580,8 +1585,8 @@ export function WorkspacePage() {
                   mineIds={isMember ? work.assignedRoomIds : undefined} roomChosen={roomChosen}
                   roomMeta={viewer.role === 'designer' ? (r) => (!r.has_name && !r.room_id ? <span className="block truncate text-[11px] font-normal text-subtext">{t('team.unnamed')}</span> : null) : undefined}
                   roomAction={viewer.role === 'designer' ? (r) => (r.room_id ? <>{aiRoomButton(r.room_id, r.name)}{ownerMenu(r.room_id, r.name)}</> : null)
-                    // homeowner: who is in charge of the room (full name in the tooltip)
-                    : viewer.role === 'homeowner' ? (r) => { const d = designerOf(r.room_id); return d ? <Avatar id={d.id} name={d.name} label={avatars[d.id]} /> : null; } : undefined}
+                    // homeowner: who is in charge of the room, only while "Show designers" is on
+                    : designersOn ? (r) => { const d = designerOf(r.room_id); return d ? <Avatar id={d.id} name={d.name} label={avatars[d.id]} /> : null; } : undefined}
                   highlightIds={legendRow?.roomIds} />
               ) : <p className="p-4 text-sm text-subtext">{t('workspace.noVersions')}</p>,
               library: <LibraryPanel item={libraryItem} onBrowse={selElement?.category && !optionsLocked ? () => setCatalogOpen(true) : null} />,
@@ -1603,12 +1608,12 @@ export function WorkspacePage() {
         </aside>
 
         {/* centre: drawing, edge to edge */}
-        <main ref={mainRef} className={`relative min-h-0 min-w-0 bg-stage ${commenting ? 'comment-mode' : ''}`}>
+        <main ref={mainRef} className={`relative min-h-0 min-w-0 bg-stage ${compareOn ? 'lg:col-span-2' : ''} ${commenting ? 'comment-mode' : ''}`}>
           {/*
             One stack over the canvas, so nothing overlaps: floors on the left with the tools in the middle, then
             banners and status pills under them. Its height is kept clear by the 2D fit.
           */}
-          <div ref={overlayRef} className={`pointer-events-none absolute inset-x-3 top-3 ${Z.canvasBanner} flex flex-col gap-2`}>
+          <div ref={overlayRef} className={`pointer-events-none absolute inset-x-3 top-3 ${listInset} ${Z.canvasBanner} flex flex-col gap-2`}>
             {version && floor && (
               <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 max-md:grid-cols-[minmax(0,1fr)] max-md:justify-items-center">
                 <div className="flex min-w-0 flex-col items-start gap-2 max-md:order-2 max-md:w-full">
@@ -1620,16 +1625,16 @@ export function WorkspacePage() {
                   )}
                 </div>
                 <div className="min-w-0 max-w-full">
-                  <WorkspaceRibbon plan={ribbonPlan} has3d={isRender} mode={tab} nav={nav} onNav={setNav}
-                    onMode={isRender ? (m) => { setTab(m); if (m === '3d') { if (compareParam) setCompareParam(null); setMergeCompare(false); } } : null}
-                    house={isRender && houseLevels.length > 1 ? {
+                  <WorkspaceRibbon plan={ribbonPlan} has3d={isRender} mode={compare3dOn ? '3d' : tab} nav={nav} onNav={setNav}
+                    onMode={isRender ? (m) => { if (compareOn) { setCompare3d(m === '3d'); return; } setTab(m); if (m === '3d') { if (compareParam) setCompareParam(null); setMergeCompare(false); } } : null}
+                    house={isRender && houseLevels.length > 1 && !compare3dOn ? {
                       on: houseOn, toggle: () => setAllFloors((v) => !v), cut: cutAbove, onCut: cutHouse,
                       levels: houseLevels.map((f) => ({ level: f.level, name: f.name })),
                     } : null}
                     onViewAll={viewAll}
                     layers={{ furniture: showFurniture, lights: showLights, onFurniture: setShowFurniture, onLights: setShowLights }}
                     scene={isRender ? {
-                      night: scene3d.lights, ceiling: scene3d.ceiling, ceilingOff: houseOn,
+                      night: scene3d.lights, ceiling: scene3d.ceiling && !compare3dOn, ceilingOff: compare3dOn ? t('scene.ceilingOffInCompare') : houseOn ? t('scene.ceilingOffInHouse') : null,
                       onNight: () => setScene3d((s) => ({ ...s, lights: !s.lights })), onCeiling: () => setScene3d((s) => ({ ...s, ceiling: !s.ceiling, overview: s.ceiling ? s.overview : false })),
                       overview: scene3d.overview, onOverview: () => setScene3d((s) => ({ ...s, overview: !s.overview, ceiling: s.overview ? s.ceiling : false })),
                       highQuality: quality === 'high', onQuality: () => setQuality((q) => (q === 'high' ? 'low' : 'high')),
@@ -1734,10 +1739,10 @@ export function WorkspacePage() {
                     }} />
                 ) : compareOn && compareTarget ? (
                   <ComparePanel planRef={planRef} role={viewer.role} names={labels} fromId={compareTarget.id} toId={version.id} floorId={floorId} layers={layers} view={view2d} onViewChange={setView2d} topInset={Math.max(12, fitInsets.top - 4)}
-                    initialMode={compare3d ? '3d' : '2d'}
-                    scene3d={({ version: v, floorId: fid, changes, sceneRef }) => (
-                      <LazyScene3D ref={(h) => { sceneRef.current = h; }} floors={v.floors} elements={showFurniture ? hideLights(v.elements, showLights) : NO_ELEMENTS}
-                        floorId={fid} selectedId={null} changes={changes} onPick={() => undefined}
+                    mode={compare3dOn ? '3d' : '2d'}
+                    scene3d={({ version: v, floorId: fid, changes, sceneRef: cmpRef, onPickId }) => (
+                      <LazyScene3D ref={(h) => { cmpRef.current = h; sceneRef.current = h; }} floors={v.floors} elements={showFurniture ? hideLights(v.elements, showLights) : NO_ELEMENTS}
+                        floorId={fid} selectedId={null} changes={changes} onPick={(e) => onPickId(e?.id ?? null)}
                         fileName={`${project.code} ${v.label}`} navMode={nav} lights={scene3d.lights} ceiling={false} quality={quality} look={lookOf(project.preferredStyle?.name)} overview={scene3d.overview} />
                     )} />
                 ) : tab === '3d' ? (
@@ -1793,7 +1798,7 @@ export function WorkspacePage() {
                 </div>
               )}
               {/* bottom row: the step hint (left) opposite the zoom controls; its height is kept clear by the 2D fit */}
-              <div ref={bottomRef} className="pointer-events-none absolute inset-x-4 bottom-4 flex items-end justify-between gap-3">
+              <div ref={bottomRef} className={`pointer-events-none absolute inset-x-4 bottom-4 ${listInset} flex items-end justify-between gap-3`}>
                 <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
                   {designersOn && (
                     // the designers of the rooms on this floor; a name tints their rooms in the plan and the tree
@@ -1821,9 +1826,10 @@ export function WorkspacePage() {
 
         {/*
           right, every role: Comments | Details (the Inspector of the selection), one fixed width; a drawer below 1024px.
+          While comparing, the change list takes its place (from 1024px), so the canvas keeps its width.
           Both tab panels stay mounted, so a reply being typed survives a switch to Details.
         */}
-        <aside ref={rightRef} tabIndex={-1} inert={narrow && drawer !== 'right'} aria-label={t('ws.panel')} className={`${drawerCls('right')} flex w-[90vw] max-w-sm flex-col border-l border-line lg:w-auto lg:max-w-none`}>
+        <aside ref={rightRef} tabIndex={-1} inert={narrow && drawer !== 'right'} aria-label={t('ws.panel')} className={`${drawerCls('right')} flex w-[90vw] max-w-sm flex-col border-l border-line lg:w-auto lg:max-w-none ${compareOn ? 'lg:hidden' : ''}`}>
           {version && (
             <div className="flex h-11 shrink-0 items-center border-b border-line px-3">
               <Segment<PanelTab> size="md" tabs="ws-panel" label={t('ws.panel')} value={panelTab} onChange={setPanelTab} items={[

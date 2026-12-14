@@ -84,9 +84,6 @@ export const en = {
     contractMilestone: '#{seq} {name}',
     contractUnavailable: 'Transaction history unavailable.',
   },
-  header: {
-    noNotifications: 'You have no notifications yet.',
-  },
   role: { homeowner: 'Homeowner', staff: 'Staff', designer: 'Designer', supplier: 'Supplier', admin: 'Admin' },
   status: {
     project: {
@@ -1276,7 +1273,6 @@ export const en = {
     aiOff: 'AI is not available for this version',
     // vi: Chỉ có ở chế độ 3D · Chỉ có ở chế độ 2D
     only3d: 'Available in 3D',
-    only2d: 'Available in 2D',
     // vi: Bình luận · Chi tiết
     tabComments: 'Comments',
     tabDetails: 'Details',
@@ -1322,6 +1318,8 @@ export const en = {
     showLights: 'Show lights',
     // vi: Hiện nhà thiết kế
     showDesigners: 'Show designers',
+    // vi: Xem ai phụ trách phòng nào
+    showDesignersHint: 'Show who is in charge of each room',
     // vi: {n} phòng
     designerRooms: { one: '{n} room', other: '{n} rooms' },
     // vi: Nhà thiết kế phụ trách
@@ -1524,7 +1522,6 @@ export const en = {
     replyPlaceholder: 'Reply…',
   },
   compare: {
-    legendChanged: 'Changed',
     title: 'Compare',
     sideBySide: 'Side by side',
     overlay: 'Overlay',
@@ -1534,10 +1531,15 @@ export const en = {
     wallsChanged: 'Walls changed',
     doorsChanged: 'Doors and windows changed',
     same: 'The two versions are identical.',
-    kind: { added: 'Added', removed: 'Removed', moved: 'Moved', replaced: 'Swapped', changed: 'Properties' },
+    kind: { added: 'Added', removed: 'Removed', moved: 'Moved', replaced: 'New product', changed: 'Properties' },
     added: '{name} added',
     removed: '{name} removed',
-    movedBy: 'moved {m} m',
+    movedBy: 'Moved {cm} cm',
+    rotated: 'Turned',
+    newlyChosen: 'Newly chosen',
+    chosen: 'Chosen: {name}',
+    insteadOf: 'Instead of {name}',
+    productRemoved: 'Product removed: {name}',
     rotatedBy: 'rotated {deg}°',
     replaced: '{from} → {to}',
     changed: '{name} properties changed',
@@ -1545,14 +1547,16 @@ export const en = {
     changes: { one: '{n} change', other: '{n} changes' },
     all: 'All',
     allRooms: 'All rooms',
+    sameLayout: 'Nothing moved. Only the products are different, so the 2D plans look the same.',
+    allKinds: 'All changes',
+    kindFilter: 'Kind of change',
+    noRoom: 'Other',
+    clearPick: 'Clear selection (Esc)',
     room: 'Room',
     exportCsv: 'Export CSV',
     turned: 'turned {deg}',
     resized: 'size {from} → {to} mm',
     noneShown: 'No change matches the filter.',
-    viewIn: 'Show the changes in',
-    plan2d: '2D plan',
-    view3d: '3D',
     vs: '{to} compared with {from}',
     from: 'From',
     to: 'To',
@@ -1613,6 +1617,7 @@ export const en = {
     allFloors: 'All floors',
     viewAll: 'View all',
     viewAllHint: 'Clear the room and frame the whole model',
+    ceilingOffInCompare: 'Close Compare to use the ceiling view.',
     ceilingOffInHouse: 'Ceiling view works one floor at a time. Turn off Whole house to use it.',
   },
   reasons: {

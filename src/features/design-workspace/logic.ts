@@ -121,6 +121,16 @@ export const elementCategory = (e: DesignElement, role: Role) =>
 export const elementSubline = (e: DesignElement, role: Role) =>
   role === 'homeowner' ? e.product?.supplier_name ?? '' : elementCategory(e, role);
 
+/** Mount height set for the item or given by its product (m); undefined: the usual place of its kind. */
+export const mountOverride = (e: DesignElement) => e.overrides?.mountHeight ?? (e.product?.specifications?.mountHeight as number | undefined);
+/** Where the underside of an item hangs over the floor (m): furniture 0, ceiling lights under the ceiling, wall items 1.2. */
+export const mountY = (e: DesignElement, wallH: number, h: number) => {
+  if (e.element_type === 'FURNITURE') return 0;
+  const m = mountOverride(e);
+  if (m != null) return m;
+  return e.element_type === 'LIGHTING' ? wallH - h : 1.2;
+};
+
 /** Versions that can sit next to `current` in Compare: same stage, drawn on the floor in view, newest first. */
 export const compareCandidates = <T extends Pick<VersionSummary, 'id' | 'version_no' | 'created_at'> & { version_type: string; floors: readonly { id: string }[] }>(versions: readonly T[], current: { id: string; version_type: string }, floorId: string): T[] =>
   versions

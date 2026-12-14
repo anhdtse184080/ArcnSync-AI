@@ -283,7 +283,9 @@ function shojiLeaf(w: number, h: number, T: number) {
   g.add(part(w, S, T, m.oak, 0, y0 + h - S / 2));
   g.add(part(w, kick, T, m.oak, 0, y0 + kick / 2));
   const iw = w - 2 * S, top = y0 + h - S, bottom = y0 + kick, ih = top - bottom;
-  const paper = own(new THREE.Mesh(new THREE.PlaneGeometry(iw, ih), m.paper)) as THREE.Mesh;
+  // a thin box, not a plane: the ambient occlusion pass sees a plane from its front only, so from behind the furniture
+  // in the next room was drawn through the paper
+  const paper = own(new THREE.Mesh(new THREE.BoxGeometry(iw, ih, 0.004), m.paper)) as THREE.Mesh;
   paper.position.set(0, bottom + ih / 2, 0);
   paper.userData.paper = true;
   paper.userData.noShadow = true;

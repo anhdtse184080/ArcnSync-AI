@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changeMarks, changesCsv, shiftText, turnText } from './compareMarks.ts';
+import { changeMarks, changesCsv, groupMarks, shiftText, turnText } from './compareMarks.ts';
+import { mountY } from './logic.ts';
 import type { DesignElement, SceneJson, VersionComparison } from './types.ts';
 
 const el = (id: string, x: number, y: number, rot = 0, extra: Partial<DesignElement> = {}) =>
@@ -43,4 +44,29 @@ test('change list csv: BOM, header, quoted cells', () => {
   assert.equal(csv[0], '﻿');
   assert.equal(lines.length, 2);
   assert.equal(lines[1], '1,moved,"Sofa, 3 seats",Kitchen,1000,1000,1500,1000,500,,,,,,');
+});
+
+test('change groups: same words in one room share a number; rooms in order, no room last', () => {
+  const chair = (id: string, x: number, y: number) => [el(`a${id}`, x, y), el(`b${id}`, x, y, 0, { product: { id: 'p1', name: 'Oak chair' } as never })];
+  const pairs = [chair('1', 8, 9), chair('2', 1, 2), chair('3', 2, 1)];
+  const marks = changeMarks(diff({ replaced: pairs.map(([a, b]) => ({ from: ref(a), to: ref(b) })) }), pairs.map((p) => p[0]), pairs.map((p) => p[1]), scene);
+  const groups = groupMarks(marks, () => 'Chair', (m) => m.product?.to ?? '');
+  assert.deepEqual(groups.map((g) => [g.n, g.room, g.marks.map((m) => m.toId)]), [[1, 'Kitchen', ['b2', 'b3']], [2, null, ['b1']]]);
+  assert.ok(groups.every((g) => g.marks.every((m) => m.n === g.n)));
+  // another wording is another line
+  assert.equal(groupMarks(marks, (m) => m.toId!, () => '').length, 3);
+});
+
+test('change marks: an item moved and given another product is one mark with both', () => {
+  const a = el('a', 1, 1, 0, { product: { id: 'p1', name: 'Oak' } as never }), b = el('b', 2, 1, 0, { product: { id: 'p2', name: 'Ash' } as never });
+  const m = changeMarks(diff({ moved: [{ from: ref(a), to: ref(b), distance: 1, rotation_deg: 0 }], replaced: [{ from: ref(a), to: ref(b) }] }), [a], [b], scene);
+  assert.deepEqual(m.map((x) => [x.kind, x.dx, x.product?.to]), [['moved', 1000, 'Ash']]);
+});
+
+test('item height in 3D: wall items off the floor, ceiling lights under the ceiling, own mount height first', () => {
+  const e = (element_type: string, overrides: object | null = null) => ({ ...el('e', 1, 1), element_type, overrides }) as DesignElement;
+  assert.equal(mountY(e('FURNITURE', { mountHeight: 2 }), 2.8, 0.8), 0);
+  assert.equal(mountY(e('DECOR'), 2.8, 0.8), 1.2);
+  assert.equal(mountY(e('DECOR', { mountHeight: 1.6 }), 2.8, 0.8), 1.6);
+  assert.equal(mountY(e('LIGHTING'), 2.8, 0.5).toFixed(2), '2.30');
 });
