@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react
 import type { MouseEvent, PointerEvent, Ref } from 'react';
 import { t } from '@/i18n';
 import type { DesignElement, Pt, VersionFloor } from './types';
-import { DIFF_COLORS, isUnknownItem } from './logic';
+import { DIFF_COLORS, isUnknownItem, isSlider } from './logic';
 import { floorSlabs, railingSegments, stairSteps, stairTreadLines, structurePoints } from './structure';
 import type { DiffKind } from './logic';
 import { clusterPins, fitInsideInsets, frame, MAX_ZOOM, STAGE_BG, wheelFactor, zoomLevel, zoomViewAt } from './view';
@@ -345,7 +345,10 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
         {s.openings.map((o) => (
           <g key={`${o.handle ?? o.code}-${o.x}-${o.y}`} transform={`translate(${o.x} ${-o.y}) rotate(${deg(o.rotation)})`}>
             <rect y={-s.wall_thickness / 2 - 0.01} width={o.width} height={s.wall_thickness + 0.02} fill={maskFill} />
-            {o.type === 'door'
+            {isSlider(o)
+              // two glass panels, each on its own track, overlapping in the middle
+              ? <path d={[[0, -1], [o.width * 0.48, 1]].map(([x, side]) => `M${x},${side * 0.01}h${o.width * 0.52}v${side * 0.04}h${-o.width * 0.52}Z`).join('')} fill="none" stroke="#0ea5e9" vectorEffect="non-scaling-stroke" />
+              : o.type === 'door'
               ? <path d={`M0,0L0,${-o.width}A${o.width},${o.width} 0 0 1 ${o.width},0`} fill="none" stroke="#94a3b8" vectorEffect="non-scaling-stroke" />
               : <path d={`M0,${-s.wall_thickness / 4}H${o.width}M0,${s.wall_thickness / 4}H${o.width}`} stroke="#0ea5e9" vectorEffect="non-scaling-stroke" />}
           </g>

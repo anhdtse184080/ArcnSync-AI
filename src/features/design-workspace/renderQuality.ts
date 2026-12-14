@@ -12,14 +12,6 @@ import type { Pt } from './types';
  */
 export type RenderQuality = 'high' | 'low';
 
-const QUALITY_KEY = 'workspace.scene3dQuality';
-export function readQuality(): RenderQuality {
-  try { return localStorage.getItem(QUALITY_KEY) === 'low' ? 'low' : 'high'; } catch { return 'high'; }
-}
-export function saveQuality(q: RenderQuality) {
-  try { localStorage.setItem(QUALITY_KEY, q); } catch { /* private mode: just not remembered */ }
-}
-
 /** Day and night settings of the renderer and the scene's light, in one place so they are tuned together. */
 export const LOOK = {
   day: { exposure: 0.95, env: 0.5, hemi: 0.5, sun: 1.5, bloom: 0 },
@@ -34,6 +26,54 @@ export interface Post {
   gtao: GTAOPass;
   setSize(w: number, h: number, pixelRatio: number): void;
   dispose(): void;
+}
+
+/** Layer of the lamp models: the mask below draws only these. */
+export const LAMP_LAYER = 5;
+
+/**
+ * Lamps are left out of the ambient occlusion (a lit one printed a black halo on the ceiling). The AO of what is behind
+ * them would then be drawn over them, such as the dark line where a wall meets the ceiling: this wipes the AO where a
+ * lamp is in front, just before it is blended in.
+ */
+function maskLamps(gtao: GTAOPass, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+  const white = new THREE.ShaderMaterial({
+    uniforms: { tDepth: { value: (gtao as unknown as { normalRenderTarget: THREE.WebGLRenderTarget }).normalRenderTarget.depthTexture } },
+    vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDepth;
+      void main() {
+        if (texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).r < gl_FragCoord.z) discard;
+        gl_FragColor = vec4(1.0);
+      }`,
+    side: THREE.DoubleSide, depthTest: false, depthWrite: false,
+  });
+  type Pass = (renderer: THREE.WebGLRenderer, material: THREE.Material, target: THREE.WebGLRenderTarget | null, color?: number, alpha?: number) => void;
+  const inner = gtao as unknown as { _renderPass: Pass; blendMaterial: THREE.Material };
+  const renderPass = inner._renderPass.bind(gtao);
+  inner._renderPass = (renderer, material, target, color, alpha) => {
+    if (material === inner.blendMaterial) {
+      const lamps: THREE.Object3D[] = [];
+      scene.traverse((o) => { if (o.userData.lampModel && !o.visible) lamps.push(o); });
+      lamps.forEach((o) => { o.visible = true; });
+      const layers = camera.layers.mask, auto = renderer.autoClear, shadows = renderer.shadowMap.autoUpdate;
+      camera.layers.set(LAMP_LAYER);
+      renderer.autoClear = false;
+      renderer.shadowMap.autoUpdate = false;
+      const background = scene.background; // a colour background clears the target, whatever autoClear says
+      scene.background = null;
+      scene.overrideMaterial = white;
+      renderer.setRenderTarget(gtao.pdRenderTarget);
+      renderer.render(scene, camera);
+      scene.overrideMaterial = null;
+      scene.background = background;
+      renderer.shadowMap.autoUpdate = shadows;
+      renderer.autoClear = auto;
+      camera.layers.mask = layers;
+      lamps.forEach((o) => { o.visible = false; });
+    }
+    renderPass(renderer, material, target, color, alpha);
+  };
+  return white;
 }
 
 /** RenderPass → GTAO (contact shadows in corners and under furniture) → bloom (glowing fixtures) → tone mapping + sRGB. */
@@ -55,6 +95,7 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     aoRender(...args);
     hidden.forEach((o) => { o.visible = true; });
   };
+  const mask = maskLamps(gtao, scene, camera);
   composer.addPass(gtao);
   const bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(w, 1), Math.max(h, 1)), LOOK.day.bloom, 0.3, 1.0);
   composer.addPass(bloom);
@@ -68,6 +109,7 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
       composer.setSize(Math.max(width, 1), Math.max(height, 1));
     },
     dispose() {
+      mask.dispose();
       gtao.dispose();
       bloom.dispose();
       composer.dispose();

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { changeMarks, changesCsv, groupMarks, shiftText, turnText } from './compareMarks.ts';
-import { mountY } from './logic.ts';
+import { drawnSize, mountY } from './logic.ts';
 import type { DesignElement, SceneJson, VersionComparison } from './types.ts';
 
 const el = (id: string, x: number, y: number, rot = 0, extra: Partial<DesignElement> = {}) =>
@@ -69,4 +69,13 @@ test('item height in 3D: wall items off the floor, ceiling lights under the ceil
   assert.equal(mountY(e('DECOR'), 2.8, 0.8), 1.2);
   assert.equal(mountY(e('DECOR', { mountHeight: 1.6 }), 2.8, 0.8), 1.6);
   assert.equal(mountY(e('LIGHTING'), 2.8, 0.5).toFixed(2), '2.30');
+});
+
+test('size in 3D: the chosen product keeps its own size; a block drawn along the other side turns it; kitchens fill the drawing', () => {
+  const e = (w: number, d: number, pw: number | null, pd: number | null, code = 'SOFA') =>
+    ({ ...el('e', 1, 1), element_type: 'FURNITURE', width_mm: w, depth_mm: d, category: { code }, product: { width_mm: pw, depth_mm: pd } }) as unknown as DesignElement;
+  assert.deepEqual(drawnSize(e(800, 800, 600, 1200)), { w: 0.6, d: 1.2, turned: false });
+  assert.deepEqual(drawnSize(e(900, 1600, 2020, 880)), { w: 2.02, d: 0.88, turned: true });
+  assert.deepEqual(drawnSize(e(800, 600, 770, 600, 'KITCHEN_BASE')), { w: 0.8, d: 0.6, turned: false });
+  assert.deepEqual(drawnSize(e(800, 600, null, null)), { w: 0.8, d: 0.6, turned: false });
 });

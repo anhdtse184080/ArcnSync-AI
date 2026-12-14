@@ -8,18 +8,18 @@ import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { door, floorOf, furnitureLeds, skirting, wallMaterial, windowUnit } from './interiorFinish';
 import type { StyleLook } from './styleLook';
-import { getRoomBoundary } from './rooms';
+import { getRoomBoundary, pointInLoop } from './rooms';
 import { changeMarks3d, disposeMarks3d } from './compare3d';
 import type { Change3D, ItemBox } from './compareMarks';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ApiError, fetchBlobUrl } from '@/services/authService';
 import { t } from '@/i18n';
 import { designApi } from './designApi';
-import { fitLightModel, isApiModelPath, mountOverride, mountY } from './logic';
+import { drawnSize, isSlider, fitLightModel, isApiModelPath, mountOverride, mountY } from './logic';
 import { floorSlabs, holesIn, pickLamps, polyBox, railingSegments, STAIR_STEPS, stairFlights, stairOpenings, stairSteps } from './structure';
 import type { Box2D } from './structure';
 import { ceilingHeight, MAX_ZOOM, MIN_ZOOM, STAGE_BG, wheelFactor } from './view';
-import { createPost, LOOK, pixelRatioFor } from './renderQuality';
+import { LAMP_LAYER, createPost, LOOK, pixelRatioFor } from './renderQuality';
 import type { Post, RenderQuality } from './renderQuality';
 import type { ClickPoint } from './Plan2D';
 import type { DesignElement, Opening, Pt, VersionFloor } from './types';
@@ -362,7 +362,7 @@ function tameModel(root: THREE.Object3D, light: boolean) {
       if (!light) { std.emissive.set('#000000'); std.emissiveMap = null; std.emissiveIntensity = 0; }
       // a light's shade (paper, fabric, glass, a pale metal globe) glows warm at night, lit from the bulb inside;
       // its texture stays visible through the glow. Near-black parts (canopy, cord) stay dark.
-      else if (top > 0.2) { std.emissive.set('#ffc98a'); std.emissiveMap = std.map; std.emissiveIntensity = shadesLit ? SHADE_GLOW : 0; glow = true; }
+      else if (top > 0.2) { std.emissive.set('#ffc98a'); std.emissiveMap = std.map; std.emissiveIntensity = shadesLit ? shadeGlow(std) : 0; glow = true; }
       if (std.transparent && std.opacity > 0.85 && !std.alphaMap) std.transparent = false;
       return std;
     };
@@ -373,6 +373,11 @@ function tameModel(root: THREE.Object3D, light: boolean) {
     if (glow) o.userData.shade = true;
     // a shade must not shadow the light inside it
     if (light) o.userData.noShadow = true;
+    // ...nor darken the ceiling and wall behind it, as ambient occlusion did: it printed a black halo around a lit lamp
+    if (light) {
+      o.userData.noAo = o.userData.lampModel = true;
+      o.layers.enable(LAMP_LAYER);
+    }
   });
 }
 
@@ -393,6 +398,7 @@ function placeBulb(item: THREE.Object3D, model: THREE.Object3D, ceiling: boolean
   const y = ceiling ? b.min.y + Math.min(0.03, tall * 0.1) : c.y;
   for (const o of item.children) {
     if (o.userData.bulb) o.position.set(c.x, y, c.z);
+    if (o.userData.halo === true) o.position.copy(c);
     if (o.userData.lamp) {
       o.position.set(c.x, ceiling ? b.min.y - 0.01 : c.y, c.z);
       (o as THREE.SpotLight).target.position.set(c.x, -2, c.z);
@@ -400,9 +406,46 @@ function placeBulb(item: THREE.Object3D, model: THREE.Object3D, ceiling: boolean
   }
 }
 
+/** Lengthens a pendant's cord by `gap` metres: its top part (ceiling plate, upper end of the cord) moves up, the shade stays. */
+function stretchCord(model: THREE.Object3D, gap: number) {
+  model.updateMatrixWorld(true);
+  const v = new THREE.Vector3();
+  const ys: number[] = [];
+  model.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const p = o.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) ys.push(v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).y);
+  });
+  ys.sort((a, b) => a - b);
+  if (!ys.length) return;
+  // cut in the longest plain stretch of the upper part, which is the cord: elsewhere a small dark joint would be drawn out
+  const low = ys[0] + (ys[ys.length - 1] - ys[0]) * 0.4;
+  let from = ys[ys.length - 1], long = 0;
+  for (let i = 1; i < ys.length; i++) {
+    const a = Math.max(ys[i - 1], low), d = ys[i] - a;
+    if (d > long) { long = d; from = a + d / 2; }
+  }
+  model.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const src = o.geometry.attributes.position, inv = o.matrixWorld.clone().invert();
+    const out = new Float32Array(src.count * 3); // a compressed model keeps small integers: no room to move them
+    for (let i = 0; i < src.count; i++) {
+      v.fromBufferAttribute(src, i).applyMatrix4(o.matrixWorld);
+      if (v.y > from) v.y += gap;
+      v.applyMatrix4(inv).toArray(out, i * 3);
+    }
+    // the loaded model is shared by every item of this product
+    o.geometry = o.geometry.clone();
+    o.geometry.setAttribute('position', new THREE.BufferAttribute(out, 3));
+    o.geometry.computeBoundingBox();
+    o.geometry.computeBoundingSphere();
+  });
+}
+
 /** Night or day as last applied: a lamp model that loads later starts its shade glow from it. */
 let shadesLit = false;
-const SHADE_GLOW = 0.85;
+/** A plain white shade burns out where a paper or fabric one only glows. */
+const shadeGlow = (m: THREE.MeshStandardMaterial) => (m.map ? 1.5 : 0.85);
 
 function applyLamps(c: Ctx, night: boolean, firstFloor?: string) {
   shadesLit = night;
@@ -423,6 +466,7 @@ function applyLamps(c: Ctx, night: boolean, firstFloor?: string) {
   const on = pickLamps(perFloor.map((l) => l.length), cap, first);
   perFloor.forEach((lamps, fi) => lamps.forEach((l, i) => {
     l.visible = i < on[fi];
+    if (l.userData.halo) (l.userData.halo as THREE.PointLight).visible = night && l.visible;
     l.color.set(night ? '#ffd6a8' : '#fff1d6'); // about 3000K at night: warm, not orange
     // wall lights stay softer than the ceiling ones: they sit right against a wall
     const wall = !!l.userData.wallLamp;
@@ -441,7 +485,7 @@ function applyLamps(c: Ctx, night: boolean, firstFloor?: string) {
     if (o.userData.paper) ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).emissiveIntensity = night ? 0.35 : 0;
     if (o.userData.shade) {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[];
-      for (const x of Array.isArray(m) ? m : [m]) x.emissiveIntensity = night ? SHADE_GLOW : 0;
+      for (const x of Array.isArray(m) ? m : [m]) x.emissiveIntensity = night ? shadeGlow(x) : 0;
     }
   });
   const look = night ? LOOK.night : LOOK.day;
@@ -621,7 +665,7 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
       if (sill > 1e-3) wallBox(o.width, sill, cut.thickness, mid, 0, o.rotation);
     }
     // a sliding door (balcony) is glass in a slim frame, like a tall window
-    const slider = door && /SLIDE|TRUOT|TRƯỢT/i.test(o.code ?? '');
+    const slider = isSlider(o);
     // Japandi: a door into a bedroom is a shoji; the front door and the bathroom keep the oak leaf
     const shoji = door && !slider && look === 'japandi' && besideBedroom(mid);
     // which faces of the wall are indoors: the window's local +z points to the plan's -n side (rotation.y = rotation)
@@ -702,22 +746,45 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
     const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L));
     return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
   })));
-  const backOf = (e: DesignElement, d: number): 1 | -1 => {
-    const r = (e.position.rotation_deg * Math.PI) / 180, ux = Math.sin(r) * d / 2, uy = -Math.cos(r) * d / 2;
+  const backOf = (e: DesignElement, d: number, rot = e.position.rotation_deg): 1 | -1 => {
+    const r = (rot * Math.PI) / 180, ux = Math.sin(r) * d / 2, uy = -Math.cos(r) * d / 2;
     return wallDist([e.position.x + ux, e.position.y + uy]) <= wallDist([e.position.x - ux, e.position.y - uy]) ? 1 : -1;
+  };
+  /** Angle of an item that lies across its block: its front (+z) towards the nearest coffee table, else the middle of its room. */
+  const turnedAngle = (e: DesignElement) => {
+    const p = e.position, far = (q: { x: number; y: number }) => Math.hypot(q.x - p.x, q.y - p.y);
+    const table = els.filter((o) => o !== e && o.category?.code === 'COFFEE_TABLE').sort((a, b) => far(a.position) - far(b.position))[0];
+    const label = s.rooms.find((r) => { const b = getRoomBoundary(s, r); return b && pointInLoop([p.x, p.y], b); })?.label;
+    const [tx, ty] = table && far(table.position) < 3 ? [table.position.x, table.position.y] : label ?? [p.x, p.y];
+    const a = p.rotation_deg + 90, r = (a * Math.PI) / 180;
+    return Math.sin(r) * (tx - p.x) - Math.cos(r) * (ty - p.y) >= 0 ? a : a + 180;
   };
   // Base units and counters of one kitchen share one worktop height: products of 850 and 900 mm side by side left a step.
   const runH = Math.max(0, ...els.filter((e) => KITCHEN_RUN.has(e.category?.code ?? '')).map((e) => e.product?.height_mm ?? e.height_mm)) / 1000;
   for (const e of els) {
-    const w = e.width_mm / 1000, d = Math.max(e.depth_mm / 1000, 0.03);
+    const { w, d, turned } = drawnSize(e);
+    const rot = turned ? turnedAngle(e) : e.position.rotation_deg;
     const h = KITCHEN_RUN.has(e.category?.code ?? '') && runH > 0 ? runH : (e.product?.height_mm ?? e.height_mm) / 1000;
     const item = new THREE.Group();
     item.userData.elementId = e.id;
     item.position.set(e.position.x, mountY(e, s.wall_height, h), -e.position.y);
-    item.rotation.y = (e.position.rotation_deg * Math.PI) / 180;
+    item.rotation.y = (rot * Math.PI) / 180;
+    // against a wall the product keeps its back where the drawing has it, instead of growing into the wall or leaving a gap
+    const blockD = (turned ? e.width_mm : e.depth_mm) / 1000;
+    if (Math.abs(blockD - d) > 0.005) {
+      const back = backOf(e, blockD, rot), sin = Math.sin(item.rotation.y) * back, cos = Math.cos(item.rotation.y) * back;
+      if (wallDist([e.position.x + (sin * blockD) / 2, e.position.y - (cos * blockD) / 2]) < 0.25) {
+        item.position.x += (sin * (blockD - d)) / 2;
+        item.position.z += (cos * (blockD - d)) / 2;
+      }
+    }
     const off = e.overrides?.on === false;
+    // a pendant with a mount height still hangs from the ceiling, on a longer cord
+    const hung = e.category?.code === 'PENDANT_LIGHT' && mountOverride(e) != null;
+    const onWall = mountOverride(e) != null && !hung;
+    if (hung) item.position.y = Math.min(item.position.y, s.wall_height - h);
     const color = e.product ? '#b8a48a' : e.category ? '#c8bba8' : '#9e9e9e';
-    const leds = e.element_type !== 'LIGHTING' ? furnitureLeds(e.category?.code, w, h, d, backOf(e, d)) : null;
+    const leds = e.element_type !== 'LIGHTING' ? furnitureLeds(e.category?.code, w, h, d, backOf(e, d, rot)) : null;
     if (leds) item.add(leds);
     const ph = box(w, h, d, color, e.element_type === 'LIGHTING' && !off ? { emissive: '#ffe9a8', emissiveIntensity: 0.8 } : {});
     ph.position.y = h / 2;
@@ -727,7 +794,7 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
       if (!off) {
         // Every fixture is a cone pointing down: ceiling ones light the room below; a wall light washes down its wall
         // at a grazing angle instead of burning a white disc into it, as a bare bulb next to the wall did.
-        const wallLamp = mountOverride(e) != null;
+        const wallLamp = onWall;
         const lamp: Lamp = new THREE.SpotLight('#fff1d6', 1, 4, wallLamp ? 0.55 : 0.8, 0.7, 2);
         lamp.target.position.set(0, -2, 0);
         item.add(lamp.target);
@@ -739,6 +806,14 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
         lamp.shadow.bias = -0.002;
         lamp.shadow.camera.near = 0.05;
         item.add(lamp);
+        if (lamp.userData.pendant) {
+          // a paper, fabric or glass shade shines all around, not only down: it lights the ceiling and walls near it
+          const halo = new THREE.PointLight('#ffd6a8', 0.45, 4, 1); // decay 1: no white disc on the ceiling right above
+          halo.userData.halo = true;
+          halo.visible = false;
+          lamp.userData.halo = halo;
+          item.add(halo);
+        }
         // a small glowing bulb under the fixture: what the bloom turns into a halo at night
         const bulb = own(new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 8), new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#ffd59a', emissiveIntensity: 0.6 })));
         bulb.position.y = -0.02;
@@ -759,14 +834,20 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
           model.position.set(0, 0, 0);
           model.scale.setScalar(1);
           const mb = new THREE.Box3().setFromObject(model);
-          const fit = fitLightModel(mb.min, mb.max, { w, h, d }, mountOverride(e) == null ? 'ceiling' : 'wall');
+          const fit = fitLightModel(mb.min, mb.max, { w, h, d }, onWall ? 'wall' : 'ceiling');
           model.scale.setScalar(fit.scale);
-          model.position.set(fit.x, fit.y, fit.z);
-          placeBulb(item, model, mountOverride(e) == null);
+          // the mount height is the underside of the shade
+          model.position.set(fit.x, hung ? -mb.min.y * fit.scale : fit.y, fit.z);
+          const gap = s.wall_height - item.position.y - (mb.max.y - mb.min.y) * fit.scale;
+          if (hung && gap > 0.01) stretchCord(model, gap);
+          placeBulb(item, model, !onWall);
         } else {
           const mb = new THREE.Box3().setFromObject(model);
           const ms = mb.getSize(new THREE.Vector3());
-          model.scale.set(w / (ms.x || 1), h / (ms.y || 1), d / (ms.z || 1));
+          // a model made lengthwise while its product is listed crosswise: turned, not squashed
+          const across = !!e.product && (ms.x - ms.z * 1.15) * (w - d * 1.15) < 0 && (ms.z - ms.x * 1.15) * (d - w * 1.15) < 0;
+          if (across) model.rotation.y += Math.PI / 2;
+          model.scale.set((across ? d : w) / (ms.x || 1), h / (ms.y || 1), (across ? w : d) / (ms.z || 1));
           const fit = new THREE.Box3().setFromObject(model);
           const fc = fit.getCenter(new THREE.Vector3());
           model.position.set(-fc.x, -fit.min.y, -fc.z);

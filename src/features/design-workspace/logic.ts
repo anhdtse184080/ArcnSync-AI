@@ -121,8 +121,22 @@ export const elementCategory = (e: DesignElement, role: Role) =>
 export const elementSubline = (e: DesignElement, role: Role) =>
   role === 'homeowner' ? e.product?.supplier_name ?? '' : elementCategory(e, role);
 
+/** A sliding door (balcony): glass panels that stay in the wall, in 2D and 3D; it has no swing. */
+export const isSlider = (o: { type: string; code?: string | null }) => o.type === 'door' && /SLIDE|TRUOT|TRƯỢT/i.test(o.code ?? '');
 /** Mount height set for the item or given by its product (m); undefined: the usual place of its kind. */
 export const mountOverride = (e: DesignElement) => e.overrides?.mountHeight ?? (e.product?.specifications?.mountHeight as number | undefined);
+/**
+ * Size an item is drawn at in 3D (m). A chosen product keeps its own size: stretched to the block of the drawing, a
+ * 60 x 120 table in an 80 x 80 block became a square. turned: the block is drawn along the other side, so the product
+ * lies across it (w and d are still the product's). Kitchen units are built to the drawing and lights fit their own frame.
+ */
+export function drawnSize(e: Pick<DesignElement, 'width_mm' | 'depth_mm' | 'element_type' | 'category' | 'product'>): { w: number; d: number; turned: boolean } {
+  const bw = e.width_mm / 1000, bd = Math.max(e.depth_mm / 1000, 0.03);
+  const pw = (e.product?.width_mm ?? 0) / 1000, pd = (e.product?.depth_mm ?? 0) / 1000;
+  if (!pw || !pd || e.element_type === 'LIGHTING' || e.category?.code.startsWith('KITCHEN_')) return { w: bw, d: bd, turned: false };
+  const along = (w: number, d: number) => (w > d * 1.15 ? 1 : d > w * 1.15 ? -1 : 0);
+  return { w: pw, d: pd, turned: along(bw, bd) * along(pw, pd) === -1 };
+}
 /** Where the underside of an item hangs over the floor (m): furniture 0, ceiling lights under the ceiling, wall items 1.2. */
 export const mountY = (e: DesignElement, wallH: number, h: number) => {
   if (e.element_type === 'FURNITURE') return 0;

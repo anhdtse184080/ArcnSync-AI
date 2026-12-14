@@ -23,7 +23,7 @@ import { frame, NO_INSETS, sameInsets, ZOOM_IN, ZOOM_OUT } from './view';
 import type { Insets } from './view';
 import type { ClickPoint, Layers, Pin, Plan2DHandle, ViewBox } from './Plan2D';
 import { LazyScene3D } from './LazyScene3D';
-import { readQuality, saveQuality } from './renderQuality';
+import type { RenderQuality } from './renderQuality';
 import { lookOf } from './styleLook';
 import type { NavMode, Scene3DHandle } from './Scene3D';
 import { ItemPanel } from './ItemPanel';
@@ -72,11 +72,11 @@ const hideLights = (list: DesignElement[], show: boolean) => {
   return out;
 };
 
-/** Lights and Ceiling: remembered for this browser tab, never stored with the version. */
+/** Ceiling and overview: remembered for this browser tab, never stored with the version. 3D always opens at night with the lamps on. */
 const SCENE_KEY = 'workspace.scene3d';
-const SCENE_DEFAULT = { lights: false, ceiling: false, overview: false };
+const SCENE_DEFAULT = { lights: true, ceiling: false, overview: false };
 function readScene() {
-  try { return { ...SCENE_DEFAULT, ...JSON.parse(sessionStorage.getItem(SCENE_KEY) ?? '{}') } as typeof SCENE_DEFAULT; } catch { return SCENE_DEFAULT; }
+  try { return { ...SCENE_DEFAULT, ...JSON.parse(sessionStorage.getItem(SCENE_KEY) ?? '{}'), lights: true } as typeof SCENE_DEFAULT; } catch { return SCENE_DEFAULT; }
 }
 
 /** Shortcuts stay off while typing. A checkbox or switch that merely has focus is not typing. */
@@ -395,9 +395,8 @@ export function WorkspacePage() {
   const sceneRef = useRef<Scene3DHandle>(null);
   const planRef = useRef<Plan2DHandle>(null);
   const [scene3d, setScene3d] = useState(readScene);
-  /** 3D render quality: remembered for this browser (it depends on the machine, not the project). */
-  const [quality, setQuality] = useState(readQuality);
-  useEffect(() => { saveQuality(quality); }, [quality]);
+  /** 3D render quality: opens in high; a slow machine can switch it off for the visit. */
+  const [quality, setQuality] = useState<RenderQuality>('high');
   /** 3D whole house: every floor stacked; cutAbove = highest level drawn (null = all). Not saved. */
   const [allFloors, setAllFloors] = useState(false);
   const [cutAbove, setCutAbove] = useState<number | null>(null);

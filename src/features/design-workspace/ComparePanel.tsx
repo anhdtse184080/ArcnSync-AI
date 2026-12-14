@@ -7,7 +7,7 @@ import { changeMarks, changesCsv, groupMarks, roomAt, shiftText, turnText } from
 import type { Change3D, ItemBox, ChangeGroup, ChangeMark } from './compareMarks';
 import { designApi } from './designApi';
 import type { DiffKind } from './logic';
-import { DIFF_COLORS, elementName, mountY, versionLabel } from './logic';
+import { DIFF_COLORS, drawnSize, elementName, mountY, versionLabel } from './logic';
 import { Plan2D } from './Plan2D';
 import type { Layers, Plan2DHandle, PlanMark, ViewBox } from './Plan2D';
 import { mergeComparison } from './roomDrafts';
@@ -180,10 +180,10 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
   const heightOf = (e: DesignElement | undefined) => (e ? (e.product?.height_mm ?? e.height_mm) / 1000 : 0.8);
   const scene = (floorOf(pair[1]) ?? floorOf(pair[0]))?.scene_json;
   const wallH = scene?.wall_height ?? 2.8;
-  const boxOf = (e: DesignElement): ItemBox => ({
-    x: e.position.x, y: e.position.y, z: mountY(e, wallH, heightOf(e)), rot: e.position.rotation_deg,
-    w: e.width_mm / 1000, d: Math.max(e.depth_mm / 1000, 0.04), h: heightOf(e),
-  });
+  const boxOf = (e: DesignElement): ItemBox => {
+    const { w, d, turned } = drawnSize(e);
+    return { x: e.position.x, y: e.position.y, z: mountY(e, wallH, heightOf(e)), rot: e.position.rotation_deg + (turned ? 90 : 0), w, d, h: heightOf(e) };
+  };
   const changes3d: Change3D[] = marks.map((m) => {
     const old = m.fromId ? byId.get(m.fromId) : undefined, now = m.toId ? elsB.get(m.toId) : undefined;
     const on = m.n === activeGroup?.n, it = now ?? old;
