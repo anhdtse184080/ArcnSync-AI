@@ -5,7 +5,7 @@ import { editsBody, roomDraftBody, uploadListFields } from './payloads';
 import type { SaveEditsInput } from './payloads';
 import type {
   Comment, CommentReply, ComparedElement, DesignElement, DesignVersion, DraftProduct, DraftLastUpload, DraftLayoutChange, LayoutMerge, ElementRef, Opening, Product, ProductOption,
-  Project, RevisionLimit, Role, RoomDraft, RoomDraftInput, RoomDraftUploadResult, SceneJson, UploadIgnoredChange, UploadInput, VersionComparison, VersionFloor, VersionSummary, VersionType, Viewer,
+  Project, RevisionLimit, Role, RoomDraft, RoomDraftInput, RoomDraftUploadResult, SceneJson, UploadIgnoredChange, UploadInput, VersionComparison, VersionFloor, VersionQuantities, VersionSummary, VersionType, Viewer,
 } from './types';
 
 export interface DesignApi {
@@ -53,6 +53,10 @@ export interface DesignApi {
   /** Designer: comment needed no drawing change (e.g. a question). */
   addressComment(commentId: string, addressedInVersionId: string, viewVersionId: string): Promise<void>;
   compare(versionId: string, withId: string, floorId?: string): Promise<VersionComparison>;
+  /** Quantities and cost estimate of a Layout / Products version (anyone who can see the version). */
+  quantities(versionId: string): Promise<VersionQuantities>;
+  /** The same table as a CSV file (opens in Excel). */
+  downloadQuantities(versionId: string, fileName: string): Promise<void>;
   /** Đường dẫn model 3D của món theo sản phẩm (route theo dự án, mọi vai). */
   elementModelPath(elementId: string, productId: string): string;
 }
@@ -124,7 +128,7 @@ const comment = (c: Raw): Comment => ({
   ...reply(c), version_label: c.versionLabel, kind: c.kind, status: c.status, floor_id: c.floorId, room_id: c.roomId ?? null, pin_position: c.pinPosition,
   element: ref(c.element), current_element: ref(c.currentElement), addressed_in_version_id: c.addressedInVersionId,
   proposed_product: proposed(c.proposedProduct) ?? null,
-  system_kind: c.systemKind === 'REOPEN_REASON' || c.systemKind === 'CHANGE_REQUEST' ? c.systemKind : null,
+  system_kind: c.systemKind === 'REOPEN_REASON' || c.systemKind === 'CHANGE_REQUEST' || c.systemKind === 'OVER_BUDGET_REASON' ? c.systemKind : null,
   replies: (c.replies ?? []).map(reply),
 });
 const compared = (e: Raw): ComparedElement => ({ id: e.id, floor_id: e.floorId, dxf_handle: e.dxfHandle, name: e.name });
@@ -235,6 +239,8 @@ export const designApi: DesignApi = {
   downloadRoomFile: (id, floorId, fileName = 'rooms.dxf') =>
     downloadFile(`/design-versions/${encodeURIComponent(id)}/room-file${qs({ floorId })}`, fileName, { preferFallbackName: true }),
   roomDraftFilePath: (id, roomId) => `/design-versions/${id}/room-drafts/${roomId}/upload-file`,
+  quantities: (id) => apiRequest<VersionQuantities>(`/design-versions/${id}/quantities`),
+  downloadQuantities: (id, fileName) => downloadFile(`/design-versions/${id}/quantities?format=csv`, fileName),
   async compare(id, withId, floorId) {
     const r = await apiRequest<Raw>(`/design-versions/${id}/comparison${qs({ with: withId, floorId })}`);
     return {

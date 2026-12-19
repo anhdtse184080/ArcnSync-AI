@@ -183,9 +183,10 @@ export interface Comment extends CommentReply {
   proposed_product: ProposedProduct | null;
   /**
    * REOPEN_REASON: the homeowner's reason for going back to a layout. CHANGE_REQUEST: the homeowner's reason for asking for
-   * changes (a revision or a quotation change). Both are shown as notes (never tasks). null on older backends.
+   * changes (a revision or a quotation change). OVER_BUDGET_REASON: the Lead's reason for sending a Products version over
+   * the budget limit. All are shown as notes (never tasks). null on older backends.
    */
-  system_kind: 'REOPEN_REASON' | 'CHANGE_REQUEST' | null;
+  system_kind: 'REOPEN_REASON' | 'CHANGE_REQUEST' | 'OVER_BUDGET_REASON' | null;
   replies: CommentReply[];
 }
 
@@ -368,3 +369,71 @@ export interface UploadInput {
   /** Ready Member drafts of the version on screen, merged into the new version (removed once merged). */
   room_draft_ids?: string[];
 }
+
+// ---------- Quantities and cost estimate (GET /design-versions/:id/quantities) ----------
+
+/** WITHIN: under 90% of the limit · NEAR: 90% or more · OVER: past the limit (budget max + tolerance). */
+export type BudgetState = 'WITHIN' | 'NEAR' | 'OVER';
+/** SELECTED: the product chosen (price at selection) · ESTIMATE: median price of the category · NONE: no price. */
+export type PriceSource = 'SELECTED' | 'ESTIMATE' | 'NONE';
+
+/** Money is a VND string with 2 decimals, as the backend sends it. */
+export interface BudgetSummary {
+  budgetMin: string;
+  budgetMax: string;
+  tolerancePercent: string;
+  limit: string;
+  designFee: string;
+  chosenTotal: string;
+  estimatedTotal: string;
+  total: string;
+  remaining: string;
+  usedPercent: number;
+  state: BudgetState;
+}
+
+export interface QuantityItem {
+  elementId: string;
+  name: string;
+  categoryName: string | null;
+  costCategory: string;
+  widthMm: number | null;
+  depthMm: number | null;
+  heightMm: number | null;
+  quantity: string;
+  unit: string;
+  product: { id: string; name: string; sku: string; supplierName: string | null } | null;
+  unitPrice: string | null;
+  lineTotal: string | null;
+  priceSource: PriceSource;
+}
+
+export interface RoomQuantities {
+  roomId: string | null;
+  name: string;
+  /** m²; null = the group of items outside every room */
+  floorArea: number | null;
+  /** m; null on drawings without room outlines */
+  perimeter: number | null;
+  /** m², walls minus doors and windows */
+  wallArea: number | null;
+  doorCount: number;
+  windowCount: number;
+  itemCount: number;
+  chosenCount: number;
+  itemsTotal: string;
+  items: QuantityItem[];
+}
+
+export interface VersionQuantities {
+  version: { id: string; label: string; versionNo: number; versionType: VersionType };
+  project: { id: string; code: string };
+  assumptions: { doorHeight: number; windowHeight: number };
+  budget: BudgetSummary;
+  costBreakdown: Record<string, string>;
+  totals: { floorArea: number; wallArea: number; itemCount: number; chosenCount: number };
+  floors: { floorId: string; floorName: string; level: number; wallHeight: number | null; rooms: RoomQuantities[] }[];
+}
+
+/** 422 OVER_BUDGET_REASON_REQUIRED / OVER_BUDGET_LIMIT details. */
+export interface BudgetOverrun { total: string; limit: string; overBy: string; overPercent: number; maxOverPercent: number }

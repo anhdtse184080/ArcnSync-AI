@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Box, Building2, Download, FileDown, Image as ImageIcon, Info, Library, Sparkles, Upload, X } from 'lucide-react';
+import { Box, Building2, Calculator, Download, FileDown, Image as ImageIcon, Info, Library, Sparkles, Upload, X } from 'lucide-react';
 import { Avatar, Banner, Button, ErrorState, Field, Input, Modal, Skeleton, StatusChip, Textarea, Z, avatarLabels, toast } from '@/components/ui';
 import { downloadFile, revokeBlobUrls } from '@/services/authService';
 import { errorText, formatDate, formatDateTime, formatMoney, formatMonthDay, isNetworkError, milestoneUnpaidText, t } from '@/i18n';
@@ -44,6 +44,7 @@ import { ChangeSummary, MemberDraftBar, RoomDraftsBlock, UpPopover } from './Roo
 import { IgnoredList, MemberDxfUploadDialog, OpTag, UploadResultModal } from './MemberDxfUpload';
 import { useRoomWork } from './useRoomWork';
 import { AiComboPanel } from './AiComboPanel';
+import { BudgetChip, QuantitiesPanel } from './QuantitiesPanel';
 import type { ComboPreview, ComboStart } from './AiComboPanel';
 import type { AiAcceptance, AiRecommendation, AiRecommendationCandidate } from '@/features/ai/recommendationApi';
 import { ELEMENTS_MAX, REC_ERRORS, VARIANT_KEYS, applyAcceptance, dropInvalidRecommendations, isRecommendable, previewPatches, togglePick, unchosenCount, withRecommendations } from '@/features/ai/recommendationLogic';
@@ -56,7 +57,7 @@ import { chipFits, roomDesigners, shortName } from './roomDesigners';
 import type { RoomChip } from './Plan2D';
 import { avatarFill, initials } from '@/components/ui/status';
 import type { RoomInfo } from './rooms';
-import type { AcceptedLayoutChange, Comment, CommentTarget, DesignElement, DesignVersion, Floor, IgnoredLayoutChange, LayoutMerge, Project, ProductOption, RevisionLimit, RevisionType, Role, RoomDraft, UploadIgnoredChange, VersionSummary, VersionType } from './types';
+import type { AcceptedLayoutChange, BudgetOverrun, VersionQuantities, Comment, CommentTarget, DesignElement, DesignVersion, Floor, IgnoredLayoutChange, LayoutMerge, Project, ProductOption, RevisionLimit, RevisionType, Role, RoomDraft, UploadIgnoredChange, VersionSummary, VersionType } from './types';
 
 /** Workspace steps (steps.workspace): Concept, Layout, Products, Quotation, Approved. Completed = all done. */
 const STEP_OF: Partial<Record<Project['status'], number>> = { IN_DESIGN: 1, PRODUCT_SELECTION: 2, QUOTING: 3, COMPLETED: 5 };
@@ -470,6 +471,33 @@ export function WorkspacePage() {
   const [addressed, setAddressed] = useState<string[]>([]);
   const [invalidAddressed, setInvalidAddressed] = useState<string[]>([]);
   const [saveError, setSaveError] = useState('');
+  /** Save dialog: the version goes past the budget limit (backend 422 details) and the reason sent to the homeowner. */
+  const [overBudget, setOverBudget] = useState<BudgetOverrun | null>(null);
+  const [overBudgetReason, setOverBudgetReason] = useState('');
+  /** Quantities and cost estimate of the version on screen (left rail tab and budget chip). */
+  const [quantities, setQuantities] = useState<VersionQuantities | null>(null);
+  const [qtyLoading, setQtyLoading] = useState(false);
+  const [qtyError, setQtyError] = useState('');
+  const qtyFor = useRef<string | null>(null);
+  const qtyVersionId = version && version.version_type !== 'CONCEPT' ? version.id : null;
+  const loadQuantities = useCallback(async (id: string) => {
+    qtyFor.current = id;
+    setQtyLoading(true); setQtyError('');
+    try {
+      const q = await designApi.quantities(id);
+      if (qtyFor.current === id) setQuantities(q);
+    } catch (e) {
+      if (qtyFor.current === id) { setQuantities(null); setQtyError(errorText(e)); }
+    } finally {
+      if (qtyFor.current === id) setQtyLoading(false);
+    }
+  }, []);
+  // a new version on screen (opened, saved, merged): measure it again; the old figures never show under it
+  useEffect(() => {
+    setQuantities(null); setQtyError('');
+    if (qtyVersionId) void loadQuantities(qtyVersionId);
+    else qtyFor.current = null;
+  }, [qtyVersionId, loadQuantities]);
   /** Homeowner: product picked with "Suggest this", sent with the next comment on that item. */
   const [proposal, setProposal] = useState<{ elementId: string; product: ProductOption } | null>(null);
   /** Lead: comments whose suggestion was applied to the draft, ticked in advance in the Save dialog. */
@@ -1020,6 +1048,7 @@ export function WorkspacePage() {
     work.setPreviewId(null);
     setAssignAfterSave(assignAfter);
     setText(title); setRevision('MINOR'); setInvalidAddressed([]); setSaveError('');
+    setOverBudget(null); setOverBudgetReason('');
     // Comments ticked in the merged drafts are marked addressed by the backend itself: the Lead sends only their own ticks.
     const openIds = openThreads.map((x) => x.root.id);
     setAddressed(appliedProposals.filter((id) => openIds.includes(id) && !draftNotes.some((n) => n.commentId === id)));
@@ -1046,7 +1075,7 @@ export function WorkspacePage() {
         if (r.changed) await designApi.saveRoomDraft(version!.id, r.draft.room_id, r.input);
         if (r.count && (r.changed || r.draft.status !== 'READY')) await designApi.markRoomDraftReady(version!.id, r.draft.room_id);
       }
-      const v = await designApi.saveEdits(version!.id, { title: text.trim(), revision_type: saveMode === 'first' ? 'MINOR' : revision, edits: linked, choose_all_remaining: false, addressed_comment_ids: addressed, room_draft_ids: [...work.readyDrafts, ...own.rooms.filter((r) => r.count).map((r) => r.draft)].map((d) => d.id) });
+      const v = await designApi.saveEdits(version!.id, { title: text.trim(), revision_type: saveMode === 'first' ? 'MINOR' : revision, edits: linked, choose_all_remaining: false, addressed_comment_ids: addressed, room_draft_ids: [...work.readyDrafts, ...own.rooms.filter((r) => r.count).map((r) => r.draft)].map((d) => d.id), over_budget_reason: overBudget ? overBudgetReason : undefined });
       const skipped = skippedRoomNames(v.skipped_room_ids, version!.floors);
       const notices = [
         skipped.length ? t('workspace.skippedRooms', { rooms: skipped.join(', ') }) : '',
@@ -1072,6 +1101,14 @@ export function WorkspacePage() {
       }
       if (roomConflict(e)) return;
       if (isStale(e)) { setDialog(staleNotice(e)); return; }
+      // over the budget limit: keep the dialog open and ask for the reason the homeowner will read (≤ 30% over);
+      // more than 30% over cannot be saved, the message says what to do instead
+      const budgetErr = e as { code?: string; details?: BudgetOverrun };
+      if ((budgetErr.code === 'OVER_BUDGET_REASON_REQUIRED' || budgetErr.code === 'OVER_BUDGET_LIMIT') && budgetErr.details) {
+        setOverBudget(budgetErr.details);
+        setSaveError(budgetErr.code === 'OVER_BUDGET_LIMIT' || overBudget ? errorText(e) : '');
+        return;
+      }
       // an AI link the backend refused: drop those links, keep the products, let the Lead save again
       if ((e as { code?: string }).code === 'INVALID_RECOMMENDATION') {
         setAiSources((s) => dropInvalidRecommendations(s, (e as { details?: unknown }).details));
@@ -1557,6 +1594,7 @@ export function WorkspacePage() {
         onCompare={startCompare}
         step={conceptData.conceptDone === false ? 0 : STEP_OF[project.status] ?? 0} primary={<>{primary}{decision}</>}
         secondary={<>
+          {quantities && <BudgetChip budget={quantities.budget} onOpen={() => { setLeftTab('quantities'); if (narrow) setDrawer('left'); }} />}
           <Button size="sm" onClick={() => setInfoOpen(true)}><Info aria-hidden className="h-4 w-4" /><span className="hidden md:inline">{t('ws.projectInfo')}</span></Button>
           {requestButton}
         </>}
@@ -1574,8 +1612,8 @@ export function WorkspacePage() {
         <aside ref={leftRef} tabIndex={-1} inert={narrow && drawer !== 'left'} aria-label={t('ws.rail')} className={`${drawerCls('left')} w-[85vw] max-w-[320px] border-r border-line lg:w-auto lg:max-w-none`}>
           <LeftRail tabs={railTabs.map((tb) => ({
             ...tb,
-            label: t(tb.id === 'floors' ? 'ws.tabFloors' : tb.id === 'library' ? 'ws.tabLibrary' : 'aiCombo.tab'),
-            icon: tb.id === 'floors' ? <Building2 aria-hidden className="h-4 w-4" /> : tb.id === 'library' ? <Library aria-hidden className="h-4 w-4" /> : <Sparkles aria-hidden className="h-4 w-4" />,
+            label: t({ floors: 'ws.tabFloors', library: 'ws.tabLibrary', ai: 'aiCombo.tab', quantities: 'ws.tabQuantities' }[tb.id]),
+            icon: { floors: <Building2 aria-hidden className="h-4 w-4" />, library: <Library aria-hidden className="h-4 w-4" />, ai: <Sparkles aria-hidden className="h-4 w-4" />, quantities: <Calculator aria-hidden className="h-4 w-4" /> }[tb.id],
           }))} value={activeLeft} onChange={setLeftTab}
             panels={{
               floors: version && floor ? (
@@ -1587,6 +1625,12 @@ export function WorkspacePage() {
                     // homeowner: who is in charge of the room, only while "Show designers" is on
                     : designersOn ? (r) => { const d = designerOf(r.room_id); return d ? <Avatar id={d.id} name={d.name} label={avatars[d.id]} /> : null; } : undefined}
                   highlightIds={legendRow?.roomIds} />
+              ) : <p className="p-4 text-sm text-subtext">{t('workspace.noVersions')}</p>,
+              quantities: qtyVersionId ? (
+                <QuantitiesPanel data={quantities} loading={qtyLoading} error={qtyError}
+                  unsavedDelta={leadEditing && summary ? summary.total : null}
+                  onReload={() => void loadQuantities(qtyVersionId)}
+                  onExport={() => designApi.downloadQuantities(qtyVersionId, `quantities-${project.code}.csv`).catch((e) => setDialog({ kind: 'notice', title: t('qty.exportError'), body: errorText(e) }))} />
               ) : <p className="p-4 text-sm text-subtext">{t('workspace.noVersions')}</p>,
               library: <LibraryPanel item={libraryItem} onBrowse={selElement?.category && !optionsLocked ? () => setCatalogOpen(true) : null} />,
               // kept mounted while hidden: the opened suggestion and the history survive a tab switch
@@ -2044,9 +2088,20 @@ export function WorkspacePage() {
       {dialog?.kind === 'save' && version && (
         <Modal title={t('workspace.saveTitle')} size="md" onClose={closeDialog} footer={<>
           <Button onClick={closeDialog}>{t('common.cancel')}</Button>
-          <Button variant="primary" loading={busy} disabled={!text.trim()} onClick={saveDraft}>{busy ? t('common.saving') : t('common.save')}</Button>
+          <Button variant="primary" loading={busy} disabled={!text.trim() || (!!overBudget && overBudget.overPercent <= overBudget.maxOverPercent && overBudgetReason.trim().length < 10)} onClick={saveDraft}>{busy ? t('common.saving') : t('common.save')}</Button>
         </>}>
           <div className="space-y-4">
+            {overBudget && (
+              <section aria-label={t('overBudget.title')} className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-900">
+                <h3 className="font-medium">{t('overBudget.title')}</h3>
+                <p className="tabular-nums">{t('overBudget.summary', { total: formatMoney(overBudget.total), limit: formatMoney(overBudget.limit), over: formatMoney(overBudget.overBy), percent: overBudget.overPercent })}</p>
+                {overBudget.overPercent <= overBudget.maxOverPercent && (
+                  <Field label={t('overBudget.reasonLabel')} hint={t('overBudget.reasonHint', { max: overBudget.maxOverPercent })}>
+                    {(f) => <Textarea {...f} autoFocus rows={3} maxLength={1000} value={overBudgetReason} placeholder={t('overBudget.reasonPlaceholder')} onChange={(e) => setOverBudgetReason(e.target.value)} />}
+                  </Field>
+                )}
+              </section>
+            )}
             <Field label={t('workspace.titleLabel')}>{(f) => <Input {...f} autoFocus value={text} maxLength={255} onChange={(e) => setText(e.target.value)} placeholder={t('workspace.savePlaceholder')} />}</Field>
             {saveMode === 'first' ? (
               <p className="rounded-lg border border-line bg-canvas px-3 py-2 text-[13px] text-ink-2">{t('workspace.firstSubmission')}</p>

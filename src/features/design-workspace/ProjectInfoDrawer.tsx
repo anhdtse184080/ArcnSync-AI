@@ -42,7 +42,8 @@ export function ProjectInfoDrawer({ project, role, onClose }: Props) {
           {!designer && <PeopleCard project={project} />}
           {/* for homeowner and staff a team of one only repeats People */}
           {(designer || !!project.members?.length) && <TeamCard project={project} role={role} />}
-          {!designer && <BudgetCard project={project} />}
+          {/* designers pick products against the homeowner's budget, so they see it too */}
+          <BudgetCard project={project} />
         </div>
       </aside>
     </div>

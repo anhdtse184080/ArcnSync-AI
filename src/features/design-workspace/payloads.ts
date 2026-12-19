@@ -8,10 +8,12 @@ export interface SaveEditsInput {
   choose_all_remaining?: boolean;
   addressed_comment_ids?: string[];
   room_draft_ids?: string[];
+  /** Why this version goes past the budget limit (sent to the homeowner); required by the backend when it does. */
+  over_budget_reason?: string;
 }
 
 /** Lead: POST /design-versions/:id/edits. A selection from an AI suggestion carries its recommendationId. */
-export function editsBody({ title, revision_type, edits, choose_all_remaining, addressed_comment_ids, room_draft_ids }: SaveEditsInput) {
+export function editsBody({ title, revision_type, edits, choose_all_remaining, addressed_comment_ids, room_draft_ids, over_budget_reason }: SaveEditsInput) {
   const selections = edits.filter((e) => e.product_id).map((e) => ({
     elementId: e.element_id, productId: e.product_id!, ...(e.recommendation_id ? { recommendationId: e.recommendation_id } : {}),
   }));
@@ -21,6 +23,7 @@ export function editsBody({ title, revision_type, edits, choose_all_remaining, a
     ...(choose_all_remaining ? { chooseAllRemaining: true } : {}),
     ...(addressed_comment_ids?.length ? { addressedCommentIds: addressed_comment_ids } : {}),
     ...(room_draft_ids?.length ? { roomDraftIds: room_draft_ids } : {}),
+    ...(over_budget_reason?.trim() ? { overBudgetReason: over_budget_reason.trim() } : {}),
   };
 }
 

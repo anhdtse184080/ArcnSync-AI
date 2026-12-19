@@ -310,19 +310,21 @@ export type CommentKind = 'element' | 'point' | 'general';
 export const commentKind = (c: Comment): CommentKind => (c.kind === 'ELEMENT' ? 'element' : c.kind === 'POINT' ? 'point' : 'general');
 
 /**
- * A note the system wrote for the homeowner: their reason for going back to a layout (systemKind REOPEN_REASON) or for
- * asking for changes (CHANGE_REQUEST). Never a task: it has no Mark as addressed / Accept / Not yet, and never counts as
- * open or waiting. A missing field (older backend) is not a note.
+ * A note the system wrote: the homeowner's reason for going back to a layout (systemKind REOPEN_REASON) or for asking
+ * for changes (CHANGE_REQUEST), or the Lead's reason for sending a version over the budget limit (OVER_BUDGET_REASON).
+ * Never a task: it has no Mark as addressed / Accept / Not yet, and never counts as open or waiting. A missing field
+ * (older backend) is not a note.
  */
 export const isSystemNote = (c: Partial<Pick<Comment, 'system_kind'>>) =>
-  c.system_kind === 'REOPEN_REASON' || c.system_kind === 'CHANGE_REQUEST';
+  c.system_kind === 'REOPEN_REASON' || c.system_kind === 'CHANGE_REQUEST' || c.system_kind === 'OVER_BUDGET_REASON';
 
 export interface ReopenNote { id: string; text: string }
 
 /**
  * System notes written on this version, oldest first. A reopen reads "Homeowner went back to {label}: “{reason}”", where the
  * label is the version this one was copied from, as the version list names it ("an earlier layout" when that version is
- * unknown). A change request reads "Homeowner asked for changes: “{reason}”".
+ * unknown). A change request reads "Homeowner asked for changes: “{reason}”". An over-budget note reads "Over the
+ * budget limit, designer’s note: {text}", the text as the backend wrote it (overrun and the Lead's reason).
  */
 export function reopenNotes(
   threads: Pick<CommentThread, 'root'>[], version: Pick<VersionSummary, 'id' | 'parent_version_id'>, labels: Record<string, string>,
@@ -334,6 +336,8 @@ export function reopenNotes(
       id: root.id,
       text: root.system_kind === 'CHANGE_REQUEST'
         ? t('comments.changeRequestNote', { reason: root.content.trim() })
+        : root.system_kind === 'OVER_BUDGET_REASON'
+        ? t('comments.overBudgetNote', { text: root.content.trim() })
         : t('comments.reopenNote', { label: source ?? t('comments.anEarlierLayout'), reason: root.content.trim() }),
     }));
 }
@@ -780,22 +784,47 @@ export function ribbonGroupsFor(role: Role): RibbonPlan {
 }
 
 /** Tabs of the workspace's left rail. */
-export type LeftTab = 'floors' | 'library' | 'ai';
+export type LeftTab = 'floors' | 'library' | 'ai' | 'quantities';
 /** One tab of the left rail; enabled false = shown greyed with the reason (an i18n key) as its tooltip. */
 export interface LeftTabState { id: LeftTab; enabled: boolean; reason?: string }
 /**
- * The left rail's tabs. The design team and staff always get the same three in the same order, the ones this step
+ * The left rail's tabs. The design team and staff always get the same four in the same order, the ones this step
  * does not offer greyed out: Library at Products for designers, AI where the AI tab is offered (aiTab: Products, not the
- * homeowner). The homeowner gets Floors & rooms only, without a tab strip.
+ * homeowner). Quantities & estimate is open to everyone at both steps. The homeowner gets Floors & rooms and Quantities.
  */
 export function leftTabsFor(role: Role, { isRender, aiTab }: { isRender: boolean; aiTab: boolean }): LeftTabState[] {
-  if (role === 'homeowner') return [{ id: 'floors', enabled: true }];
+  if (role === 'homeowner') return [{ id: 'floors', enabled: true }, { id: 'quantities', enabled: true }];
   const library = isRender && role === 'designer';
   return [
     { id: 'floors', enabled: true },
     library ? { id: 'library', enabled: true } : { id: 'library', enabled: false, reason: isRender ? 'ws.libraryTeamOnly' : 'ws.libraryAtProducts' },
     aiTab ? { id: 'ai', enabled: true } : { id: 'ai', enabled: false, reason: 'ws.aiOff' },
+    { id: 'quantities', enabled: true },
   ];
+}
+
+/** Budget chip tone: green under 90% of the limit, amber from 90%, red past it. */
+export const budgetTone = (state: 'WITHIN' | 'NEAR' | 'OVER') => (state === 'OVER' ? 'red' : state === 'NEAR' ? 'amber' : 'green');
+
+/** Same as the backend (DesignQuantitiesService): past this many percent over the limit, saving is refused. */
+export const MAX_OVER_BUDGET_PERCENT = 30;
+
+/**
+ * What the budget would read once the unsaved changes are saved: the chosen total plus the unsaved change (the merge
+ * summary's delta) plus the design fee, against the limit. Estimates of unchosen items are left out, as the backend
+ * checks only chosen items when the Lead sends the version. Null when there is nothing unsaved.
+ * blocked: more than MAX_OVER_BUDGET_PERCENT past the limit (rounded to 0.1 as the backend does), so it can't be saved.
+ */
+export function projectedBudget(budget: { chosenTotal: string; designFee: string; limit: string }, unsavedDelta: string | null) {
+  const delta = Number(unsavedDelta ?? 0);
+  if (!delta) return null;
+  const total = Number(budget.chosenTotal) + delta + Number(budget.designFee);
+  const limit = Number(budget.limit);
+  const overPercent = limit > 0 ? Math.round(((total - limit) / limit) * 1000) / 10 : 100;
+  return {
+    total, over: total > limit, blocked: total > limit && overPercent > MAX_OVER_BUDGET_PERCENT,
+    usedPercent: limit > 0 ? Math.round((total / limit) * 1000) / 10 : 0,
+  };
 }
 
 export type PanelTab = 'comments' | 'details';

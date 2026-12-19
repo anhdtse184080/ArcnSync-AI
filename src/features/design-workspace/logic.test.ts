@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { errorText, t } from '../../i18n/index.ts';
-import { approveBlockers, can, defaultPanelTab, isDiscontinuedItem, isNotChosenItem, isQuietOptionsError, itemChoice, markDiscontinued, unavailableProducts, dropPatch, hintStorageKey, leftTabsFor, ribbonGroupsFor, elementName, elementSubline, isSystemNote, reopenNotes, statusMatches, waitingForMe, firstOwnRoom, fitLightModel, nextUnchosen, sameCategoryIds, ignoredByRoom, latestVersion, lightHeightMm, newUploadRow, pickCompareTarget, revisionMode, roundsTone, selectionProgress, stepHint, uploadFloorRefs, uploadFloors, uploadRowErrors, versionLabel } from './logic.ts';
+import { approveBlockers, budgetTone, projectedBudget, can, defaultPanelTab, isDiscontinuedItem, isNotChosenItem, isQuietOptionsError, itemChoice, markDiscontinued, unavailableProducts, dropPatch, hintStorageKey, leftTabsFor, ribbonGroupsFor, elementName, elementSubline, isSystemNote, reopenNotes, statusMatches, waitingForMe, firstOwnRoom, fitLightModel, nextUnchosen, sameCategoryIds, ignoredByRoom, latestVersion, lightHeightMm, newUploadRow, pickCompareTarget, revisionMode, roundsTone, selectionProgress, stepHint, uploadFloorRefs, uploadFloors, uploadRowErrors, versionLabel } from './logic.ts';
 import type { CanCtx, UploadRow } from './logic.ts';
 import type { Comment, DesignElement } from './types.ts';
 
@@ -281,19 +281,20 @@ test('ribbon: the homeowner gets view, navigate, layers, day/night, comment pins
 });
 
 test('left rail: the homeowner gets Floors & rooms only (no tab strip)', () => {
-  assert.deepEqual(leftTabsFor('homeowner', { isRender: true, aiTab: true }), [{ id: 'floors', enabled: true }]);
+  assert.deepEqual(leftTabsFor('homeowner', { isRender: true, aiTab: true }), [{ id: 'floors', enabled: true }, { id: 'quantities', enabled: true }]);
 });
 
 test('left rail: designers always get the same three tabs, the ones this step lacks greyed with a reason', () => {
   const ids = (r: ReturnType<typeof leftTabsFor>) => r.map((x) => x.id);
   const layout = leftTabsFor('designer', { isRender: false, aiTab: false });
-  assert.deepEqual(ids(layout), ['floors', 'library', 'ai']);
+  assert.deepEqual(ids(layout), ['floors', 'library', 'ai', 'quantities']);
   assert.deepEqual(layout.slice(1), [
     { id: 'library', enabled: false, reason: 'ws.libraryAtProducts' },
     { id: 'ai', enabled: false, reason: 'ws.aiOff' },
+    { id: 'quantities', enabled: true },
   ]);
   assert.deepEqual(leftTabsFor('designer', { isRender: true, aiTab: true }), [
-    { id: 'floors', enabled: true }, { id: 'library', enabled: true }, { id: 'ai', enabled: true },
+    { id: 'floors', enabled: true }, { id: 'library', enabled: true }, { id: 'ai', enabled: true }, { id: 'quantities', enabled: true },
   ]);
   // staff read the AI tab but never pick products
   assert.deepEqual(leftTabsFor('staff', { isRender: true, aiTab: true })[1], { id: 'library', enabled: false, reason: 'ws.libraryTeamOnly' });
@@ -370,8 +371,9 @@ const noteComment = (over: Partial<Comment> = {}): Comment => ({
   proposed_product: null, system_kind: 'REOPEN_REASON', replies: [], ...over,
 });
 
-test('isSystemNote: only REOPEN_REASON; null or a missing field (older backend) is an ordinary comment', () => {
+test('isSystemNote: REOPEN_REASON, CHANGE_REQUEST and OVER_BUDGET_REASON; null or a missing field (older backend) is an ordinary comment', () => {
   assert.equal(isSystemNote(noteComment()), true);
+  assert.equal(isSystemNote(noteComment({ system_kind: 'OVER_BUDGET_REASON' })), true);
   assert.equal(isSystemNote(noteComment({ system_kind: null })), false);
   assert.equal(isSystemNote({}), false);
 });
@@ -405,6 +407,10 @@ test('reopenNotes: notes of this version only, labelled with the version it was 
   assert.deepEqual(reopenNotes(threads, { id: 'v5', parent_version_id: null }, labels).map((n) => n.text),
     ['Homeowner went back to an earlier layout: “Bigger kitchen please”']);
   assert.deepEqual(reopenNotes(threads, { id: 'v6', parent_version_id: 'v5' }, labels), []);
+  // the Lead's over-budget note reads as the designer's note, with the backend text as is
+  const over = [{ root: noteComment({ id: 'o1', system_kind: 'OVER_BUDGET_REASON', content: 'Vượt 5%. Lý do: sofa da' }) }];
+  assert.deepEqual(reopenNotes(over, { id: 'v5', parent_version_id: 'v4' }, labels).map((n) => n.text),
+    ['Over the budget limit, designer’s note: Vượt 5%. Lý do: sofa da']);
 });
 
 test('isSystemNote / reopenNotes: a CHANGE_REQUEST note shows why the homeowner asked for changes', () => {
@@ -416,4 +422,19 @@ test('isSystemNote / reopenNotes: a CHANGE_REQUEST note shows why the homeowner 
 
 test('reopenDone toast tells the homeowner what to do next', () => {
   assert.equal(t('workspace.reopenDone'), "The layout is open again. Approve it when you're happy, or leave a comment for changes.");
+});
+
+test('budgetTone and projectedBudget: green / amber / red, and what saving the unsaved change would add', () => {
+  assert.equal(budgetTone('WITHIN'), 'green');
+  assert.equal(budgetTone('NEAR'), 'amber');
+  assert.equal(budgetTone('OVER'), 'red');
+  const budget = { chosenTotal: '48000000.00', designFee: '10000000.00', limit: '60000000.00' };
+  assert.equal(projectedBudget(budget, null), null);
+  assert.equal(projectedBudget(budget, '0.00'), null);
+  assert.deepEqual(projectedBudget(budget, '5000000.00'), { total: 63000000, over: true, blocked: false, usedPercent: 105 });
+  assert.deepEqual(projectedBudget(budget, '-8000000.00'), { total: 50000000, over: false, blocked: false, usedPercent: 83.3 });
+  // exactly 30% over still saves with a reason; past it the backend refuses (OVER_BUDGET_LIMIT)
+  assert.equal(projectedBudget(budget, '20000000.00')?.blocked, false);
+  assert.equal(projectedBudget(budget, '20100000.00')?.blocked, true);
+  assert.equal(projectedBudget({ chosenTotal: '0.00', designFee: '10000.00', limit: '3299970.30' }, '52600000.00')?.blocked, true);
 });
