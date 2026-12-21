@@ -253,12 +253,26 @@ export const ContractDetail: React.FC = () => {
     if (pdfViewer && pdfViewer.version !== fileVersion && pdfUrlRef.current) { URL.revokeObjectURL(pdfUrlRef.current); pdfUrlRef.current = null; }
   }, [pdfViewer, fileVersion]);
 
+  // What the customer confirms before signing. Both ticks belong to one PDF: a replaced file must be read again.
+  const [viewedHash, setViewedHash] = useState<string | null>(null);
+  const [agreedHash, setAgreedHash] = useState<string | null>(null);
+  const [signerName, setSignerName] = useState('');
+  // Staff confirmations before sending; not stored, they are asked every time.
+  const [companyChecked, setCompanyChecked] = useState(false);
+  const [identityChecked, setIdentityChecked] = useState(false);
+  const openSigningConfirm = () => {
+    setCompanyChecked(false);
+    setIdentityChecked(false);
+    setConfirmSigning(true);
+  };
+
   const handleView = (contractId: string) => runFileAction(async () => {
     const blob = await getContractFileBlob(contractId);
     if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current);
     const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
     pdfUrlRef.current = url;
     setPdfViewer({ url, fileName: `${contract?.contractNo ?? contractId}.pdf`, blob, version: fileVersion });
+    setViewedHash(contract?.unsignedFile?.hash ?? null);
   });
 
   const handleSendSigningRequest = async (contractId: string) => {
@@ -288,6 +302,9 @@ export const ContractDetail: React.FC = () => {
         // Usually a double submit or a stale page: the request is already out, so just sync the UI.
         toast.success(t('contractSigning.alreadySent'));
         await loadContract();
+      } else if (code === 'CONTRACT_SIGNATURE_SLOT_MISSING') {
+        setFileError(t('contractFile.slotMissing'));
+        fail(t('contractFile.slotMissing'));
       } else if (code === 'NOT_PROJECT_STAFF') fail(t('contractSigning.notProjectStaff'));
       else if (code === 'CONTRACT_NOT_FOUND') fail(t('contractSigning.notFound'));
       else if (code === 'CONTRACT_FILE_MISSING') fail(t('contractSigning.fileMissing'));
@@ -367,6 +384,9 @@ export const ContractDetail: React.FC = () => {
         const message = (err as ApiError).messages[0] ?? t('contractFile.invalidPdf');
         setFileError(message);
         toast.error(message);
+      } else if (code === 'CONTRACT_SIGNATURE_SLOT_MISSING') {
+        setFileError(t('contractFile.slotMissing'));
+        toast.error(t('contractFile.slotMissing'));
       } else if (code === 'NOT_PROJECT_STAFF') toast.error(t('contractFile.notProjectStaff'));
       else if (code === 'CONTRACT_NOT_FOUND') toast.error(t('contractFile.notFound'));
       else if (code === 'CONTRACT_NOT_EDITABLE') {
@@ -438,14 +458,15 @@ export const ContractDetail: React.FC = () => {
 
   const handleSign = async (contractId: string) => {
     const otp = otpValue.trim();
-    if (signInFlight.current || !/^\d{6}$/.test(otp)) return;
+    const name = signerName.trim();
+    if (signInFlight.current || !/^\d{6}$/.test(otp) || !name) return;
     signInFlight.current = true;
     setActionError(null);
     setActionMessage(null);
     setActionBusy(true);
     try {
       // The OTP stays a string so a leading zero is never lost.
-      const updated = await submitContractSignature(contractId, { otp });
+      const updated = await submitContractSignature(contractId, { otp, signerName: name, agreed: true });
       setContract(updated);
       setOtpExpiresAt(null);
       setOtpEarlier(false);
@@ -461,7 +482,8 @@ export const ContractDetail: React.FC = () => {
         fail(apiErr?.details.remainingAttempts !== undefined && Number.isFinite(left)
           ? t('contractPage.otpInvalidWithAttempts', { count: left })
           : t('contractPage.otpInvalid'));
-      } else if (code === 'OTP_TOO_MANY_ATTEMPTS') fail(t('contractPage.otpTooManyAttempts'));
+      } else if (code === 'SIGNER_NAME_MISMATCH') fail(t('contractPage.signerNameMismatch'));
+      else if (code === 'OTP_TOO_MANY_ATTEMPTS') fail(t('contractPage.otpTooManyAttempts'));
       else if (code === 'OTP_EXPIRED') fail(t('contractPage.otpExpired'));
       else if (code === 'CONTRACT_FILE_TAMPERED') fail(t('contractPage.fileTampered'));
       else if (code === 'CONTRACT_ALREADY_SIGNED') {
@@ -555,6 +577,11 @@ export const ContractDetail: React.FC = () => {
     ? t('signatureOtp.sending')
     : cooldownLeft > 0 ? t('signatureOtp.resendIn', { seconds: cooldownLeft }) : null;
 
+  const fileHash = contract.unsignedFile?.hash ?? null;
+  const hasViewed = fileHash !== null && viewedHash === fileHash;
+  const hasAgreed = hasViewed && agreedHash === fileHash;
+  const readyToSign = hasAgreed && signerName.trim() !== '';
+
   const canSendSigning = status === 'DRAFT' && esignStatus === 'NOT_SENT' && contract.unsignedFile !== null;
 
   return (
@@ -600,13 +627,23 @@ export const ContractDetail: React.FC = () => {
               <Button variant="secondary" disabled={sendingSigning} onClick={() => setConfirmSigning(false)}>
                 {t('contractSigning.cancel')}
               </Button>
-              <Button variant="primary" loading={sendingSigning} onClick={() => void handleSendSigningRequest(contract.id)}>
+              <Button variant="primary" loading={sendingSigning} disabled={!companyChecked || !identityChecked} onClick={() => void handleSendSigningRequest(contract.id)}>
                 {sendingSigning ? t('contractSigning.sending') : t('contractSigning.confirm')}
               </Button>
             </>
           )}
         >
           <p className="text-sm text-slate-600">{t('contractSigning.confirmBody')}</p>
+          <div className="mt-4 space-y-3">
+            <label className="flex items-start gap-2.5 text-sm text-ink">
+              <input type="checkbox" checked={companyChecked} disabled={sendingSigning} onChange={(e) => setCompanyChecked(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300" />
+              {t('contractSigning.checkCompany')}
+            </label>
+            <label className="flex items-start gap-2.5 text-sm text-ink">
+              <input type="checkbox" checked={identityChecked} disabled={sendingSigning} onChange={(e) => setIdentityChecked(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300" />
+              {t('contractSigning.checkIdentity')}
+            </label>
+          </div>
         </Modal>
       )}
 
@@ -687,7 +724,7 @@ export const ContractDetail: React.FC = () => {
               <button
                 type="button"
                 disabled={!canSendSigning || actionBusy || uploading || sendingSigning}
-                onClick={() => setConfirmSigning(true)}
+                onClick={openSigningConfirm}
                 className="inline-flex items-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white transition hover:bg-brand-hover disabled:opacity-50"
               >
                 {sendingSigning ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
@@ -715,6 +752,7 @@ export const ContractDetail: React.FC = () => {
             )}
             {fileError && <p role="alert" className="mt-2 text-xs font-semibold text-red-700">{fileError}</p>}
             <p className="mt-2 text-[11px] text-subtext">{t('contractFile.helper')}</p>
+            <p className="mt-1 text-[11px] text-subtext">{t('contractFile.slotHelper')}</p>
           </div>
         </section>
       )}
@@ -766,18 +804,47 @@ export const ContractDetail: React.FC = () => {
             </button>
           )}
 
+          <div className="mb-5 max-w-xl space-y-4">
+            <div>
+              <label className={`flex items-start gap-2.5 text-sm ${hasViewed ? 'text-ink' : 'text-slate-400'}`}>
+                <input
+                  type="checkbox"
+                  checked={hasAgreed}
+                  disabled={!hasViewed || actionBusy}
+                  onChange={(e) => setAgreedHash(e.target.checked ? fileHash : null)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300"
+                />
+                {t('signatureOtp.agree')}
+              </label>
+              {!hasViewed && <p className="mt-1 pl-[26px] text-[11px] text-subtext">{t('signatureOtp.agreeNeedsView')}</p>}
+            </div>
+            <div>
+              <label htmlFor="contract-signer-name" className="mb-1.5 block text-[11px] font-bold text-slate-500">{t('signatureOtp.signerName')}</label>
+              <input
+                id="contract-signer-name"
+                type="text"
+                maxLength={150}
+                value={signerName}
+                onChange={(e) => setSignerName(e.target.value)}
+                autoComplete="off"
+                className="w-full max-w-sm rounded-xl border border-control bg-sand-100 px-3 py-2 text-sm font-semibold text-ink focus:outline-none focus:ring-2 focus-visible:ring-brand"
+              />
+              <p className="mt-1 text-[11px] text-subtext">{t('signatureOtp.signerNameHint')}</p>
+            </div>
+          </div>
+
           {otpExpiresAt === null && !otpEarlier ? (
             <>
               <button
                 type="button"
-                disabled={actionBusy || otpRequesting || cooldownLeft > 0}
+                disabled={actionBusy || otpRequesting || cooldownLeft > 0 || !readyToSign}
                 onClick={() => void handleSendOtp(contract.id)}
                 className="inline-flex items-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white transition hover:bg-brand-hover disabled:opacity-50"
               >
                 {otpRequesting ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
                 {otpButtonLabel ?? t('signatureOtp.request')}
               </button>
-              {contract.unsignedFile && <p className="mt-2 text-[11px] text-subtext">{t('signatureOtp.previewFirst')}</p>}
+              {!readyToSign && <p className="mt-2 text-[11px] text-subtext">{t('signatureOtp.completeFirst')}</p>}
             </>
           ) : (
             <>
@@ -803,7 +870,7 @@ export const ContractDetail: React.FC = () => {
               </div>
               <button
                 type="button"
-                disabled={actionBusy || otpExpired || otpValue.trim().length !== 6}
+                disabled={actionBusy || otpExpired || otpValue.trim().length !== 6 || !readyToSign}
                 onClick={() => void handleSign(contract.id)}
                 className="inline-flex items-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-white transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -845,6 +912,10 @@ export const ContractDetail: React.FC = () => {
           >
             <Download size={14} /> Download signed contract PDF
           </button>
+          <div className="w-full text-[11px] text-subtext">
+            <p>{t('contractPage.signedLocked')}</p>
+            {contract.signedFile?.hash && <p className="mt-1 break-all">{t('contractPage.signedFileHash', { hash: contract.signedFile.hash })}</p>}
+          </div>
         </section>
       )}
 

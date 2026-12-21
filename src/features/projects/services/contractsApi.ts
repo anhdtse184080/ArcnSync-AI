@@ -71,9 +71,11 @@ export interface UnsignedContractFileInfo {
 /** PDF hợp đồng đã ký, do hệ thống sinh ra. */
 export interface ContractFileInfo {
   fileName: string;
+  /** SHA-256 (hex) lưu lúc ký; null = ký trước khi hệ thống lưu hash. */
+  hash: string | null;
 }
 
-/** Chữ ký điện tử của customer. */
+/** Chữ ký của customer. */
 export interface ContractSignatureResponse {
   signerId: string;
   signerName: string;
@@ -366,26 +368,24 @@ export function requestSignatureOtp(contractId: string): Promise<RequestSignatur
   });
 }
 
-/**
- * Customer ký hợp đồng bằng OTP 6 số. POST /contracts/{id}/signatures.
- * esignStatus → SIGNED. 422 nếu OTP sai (OTP_INVALID) hoặc file bị thay đổi
- * (CONTRACT_FILE_TAMPERED).
- */
-export function signContract(contractId: string, otp: string): Promise<ContractResponse> {
-  return apiRequest<ContractResponse>(`/contracts/${encodeURIComponent(contractId)}/signatures`, {
-    method: 'POST',
-    body: JSON.stringify({ otp }),
-  });
-}
-
 export interface SubmitSignaturePayload {
   /** Exactly 6 digits, kept as a string to preserve leading zeros. */
   otp: string;
+  /** Typed by the customer; must match the account's full name (case and extra spaces don't matter). */
+  signerName: string;
+  /** The customer ticked "I have read and agree". */
+  agreed: true;
 }
 
-/** POST /contracts/{id}/signatures (201): the contract comes back ACTIVE + SIGNED, deposit INVOICED. */
+/**
+ * POST /contracts/{id}/signatures (201): the contract comes back ACTIVE + SIGNED, deposit INVOICED.
+ * 422: SIGNER_NAME_MISMATCH (the OTP stays valid), OTP_INVALID, OTP_EXPIRED, CONTRACT_FILE_TAMPERED.
+ */
 export function submitContractSignature(contractId: string, payload: SubmitSignaturePayload): Promise<ContractResponse> {
-  return signContract(contractId, payload.otp);
+  return apiRequest<ContractResponse>(`/contracts/${encodeURIComponent(contractId)}/signatures`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 /** Largest PDF the backend accepts for PUT /contracts/{id}/file. */
@@ -395,7 +395,8 @@ export const CONTRACT_FILE_MAX_BYTES = 20 * 1024 * 1024;
  * Staff uploads the unsigned contract PDF (already signed by the company). PUT /contracts/{id}/file.
  * Only while status DRAFT and esignStatus NOT_SENT. Multipart with the single key `file`; no Content-Type
  * is set here so the browser adds the multipart boundary (apiRequest skips JSON headers for FormData).
- * Errors: 400 VALIDATION_ERROR, 403 NOT_PROJECT_STAFF, 404 CONTRACT_NOT_FOUND, 422 CONTRACT_NOT_EDITABLE, 422 INVALID_PDF_FILE.
+ * Errors: 400 VALIDATION_ERROR, 403 NOT_PROJECT_STAFF, 404 CONTRACT_NOT_FOUND, 422 CONTRACT_NOT_EDITABLE, 422 INVALID_PDF_FILE,
+ * 422 CONTRACT_SIGNATURE_SLOT_MISSING (no ##KY_BEN_A## marker: not made from the Word template, or a scan).
  */
 export function uploadContractFile(contractId: string, file: File): Promise<ContractResponse> {
   const form = new FormData();
@@ -422,6 +423,7 @@ async function fileError(response: Response): Promise<ApiError> {
   const { code, message } = await parseBlobError(await response.blob());
   const text =
     code === 'CONTRACT_FILE_NOT_FOUND' ? t('contractPage.fileNotFound')
+      : code === 'CONTRACT_FILE_TAMPERED' ? t('contractPage.signedFileTampered')
       : code === 'CONTRACT_NOT_FOUND' ? t('contractPage.fileContractNotFound')
         : code === 'INSUFFICIENT_ROLE' || response.status === 403 ? t('contractPage.fileNoPermission')
           : code === 'BAD_REQUEST' ? t('contractPage.invalidContractId')
