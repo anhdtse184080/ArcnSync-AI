@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { dropNotches, FACE_REACH, railCuts } from './notches';
 import { insetPoly, LED_COLOR } from './renderQuality';
 import type { StyleLook } from './styleLook';
 
@@ -340,43 +341,14 @@ export function windowUnit(width: number, height: number, wall: number, look: St
   return g;
 }
 
-/**
- * Outline without the notches the room finder leaves at doors and windows: a short step out, a run, the same short
- * step back. The run is dropped and its two ends join, so the outline follows the wall face straight past the opening.
- */
-export function dropNotches(loop: Pt[], depth: number): Pt[] {
-  let l = loop.slice();
-  const near = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
-  for (let changed = true; changed && l.length > 4;) {
-    changed = false;
-    const n = l.length;
-    for (let i = 0; i < n; i++) {
-      const B = l[i], C = l[(i + 1) % n], D = l[(i + 2) % n], E = l[(i + 3) % n];
-      const v1: Pt = [C[0] - B[0], C[1] - B[1]], v3: Pt = [E[0] - D[0], E[1] - D[1]], v2: Pt = [D[0] - C[0], D[1] - C[1]];
-      const l1 = Math.hypot(...v1), l3 = Math.hypot(...v3), l2 = Math.hypot(...v2);
-      if (!l1 || !l2 || l1 > depth || Math.abs(l1 - l3) > 1e-3 || Math.hypot(v1[0] + v3[0], v1[1] + v3[1]) > 1e-3) continue;
-      if (Math.abs(v1[0] * v2[0] + v1[1] * v2[1]) / (l1 * l2) > 0.05) continue; // the step must be square to the run
-      const drop = new Set([(i + 1) % n, (i + 2) % n]);
-      l = l.filter((_, k) => !drop.has(k));
-      changed = true;
-      break;
-    }
-  }
-  // then the points left standing in the middle of a straight run
-  return l.filter((p, i) => {
-    const a = l[(i - 1 + l.length) % l.length], b = l[(i + 1) % l.length];
-    if (near(a, p) || near(p, b)) return false;
-    return Math.abs((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) > 1e-9;
-  });
-}
-
 /** An opening as buildFloor knows it: centre, rotation (radians, DXF), width. */
 export type Gap = { x: number; y: number; rotation: number; width: number };
 
 /**
- * Skirting along the inside of every room outline, broken where a door stands; height and depth from LOOKS.
+ * Skirting along the inside of every room outline, broken where a door stands and left out along a railing (a balcony's
+ * glass has no wall behind it) and along `faces`, wall faces finished elsewhere (a sunken floor's); height and depth from LOOKS.
  */
-export function skirting(rooms: { boundary?: Pt[] | null }[], doors: Gap[], wallThickness: number, look: StyleLook) {
+export function skirting(rooms: { boundary?: Pt[] | null }[], doors: Gap[], wallThickness: number, look: StyleLook, rails: readonly (readonly [Pt, Pt])[] = [], faces: readonly (readonly [Pt, Pt])[] = []) {
   const m = materials();
   const { mat: key, h: H, d: D } = LOOKS[look].skirting, mat = m[key];
   const g = new THREE.Group();
@@ -395,7 +367,7 @@ export function skirting(rooms: { boundary?: Pt[] | null }[], doors: Gap[], wall
         const off = Math.abs(dx * uy - dy * ux), t = dx * ux + dy * uy;
         const along = Math.abs(Math.cos(d.rotation) * ux + Math.sin(d.rotation) * uy);
         return off < wallThickness + 0.05 && along > 0.9 ? [[t - d.width / 2, t + d.width / 2] as const] : [];
-      }).sort((p, q) => p[0] - q[0]);
+      }).concat(railCuts(a, b, rails), railCuts(a, b, faces, FACE_REACH)).sort((p, q) => p[0] - q[0]);
       let from = 0;
       const pieces: [number, number][] = [];
       for (const [s, e] of cuts) { if (s > from) pieces.push([from, Math.min(s, len)]); from = Math.max(from, e); }
@@ -607,9 +579,15 @@ const FLOORS: Record<FloorKind, { draw: () => THREE.CanvasTexture; size: number;
   encaustic: { draw: encaustic, size: 0.4, roughness: 0.55 },
 };
 
+/** A look's trim (door casings), also the edge of a step up from a sunken floor. */
+export const trimMaterial = (look: StyleLook) => materials()[LOOKS[look].trim];
+
 /** Floor of a look: its texture (shared, clone before setting a repeat), the metres one tile of it covers, roughness. */
-export function floorOf(look: StyleLook) {
-  const kind = LOOKS[look].floor, { draw, size, roughness } = FLOORS[kind];
+export const floorOf = (look: StyleLook) => floorKind(LOOKS[look].floor);
+/** The low floor inside the front door: stone-grey tiles in every look, easy to clean and plainly not the room's floor. */
+export const entryFloor = () => ({ ...floorKind('porcelain'), color: '#a39d93' });
+function floorKind(kind: FloorKind) {
+  const { draw, size, roughness } = FLOORS[kind];
   let map = floorTex[kind];
   if (!map) {
     map = floorTex[kind] = draw();

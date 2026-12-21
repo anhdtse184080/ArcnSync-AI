@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Change3D } from './compareMarks';
+import { MOVE_COLOR } from './logic';
 
 /** Floor marks sit just over the floor and are drawn over everything, like the selection box. */
 const LIFT = 0.02;
@@ -108,12 +109,12 @@ export function changeMarks3d(changes: Change3D[], base: number) {
     }
     // arrows and arcs on the picked change only: they are drawn over the walls and would look like the next room's
     if (c.active && c.from && Math.hypot(c.at.x - c.from.x, c.at.y - c.from.y) > 0.05) {
-      const m = flat(arrowShape(c.from, c.at, 0.12), c.color);
+      const m = flat(arrowShape(c.from, c.at, 0.12), MOVE_COLOR);
       m.position.y = y;
       g.add(m);
     }
     if (c.active && c.turn && Math.abs(((((c.turn.to - c.turn.from) % 360) + 540) % 360) - 180) >= 0.5) {
-      const m = flat(arcShape(c.at.x, c.at.y, c.turn.from, c.turn.to, c.turn.r + 0.15), c.color);
+      const m = flat(arcShape(c.at.x, c.at.y, c.turn.from, c.turn.to, c.turn.r + 0.15), MOVE_COLOR);
       m.position.y = y + 0.002;
       g.add(m);
     }

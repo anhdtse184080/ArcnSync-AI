@@ -2,9 +2,10 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react
 import type { MouseEvent, PointerEvent, Ref } from 'react';
 import { t } from '@/i18n';
 import type { DesignElement, Pt, VersionFloor } from './types';
-import { DIFF_COLORS, isUnknownItem, isSlider } from './logic';
-import { floorSlabs, railingSegments, stairSteps, stairTreadLines, structurePoints } from './structure';
+import { DIFF_COLORS, MOVE_COLOR, isUnknownItem, isSlider } from './logic';
+import { floorSlabs, polyBox, railingSegments, stairSteps, stairTreadLines, structurePoints } from './structure';
 import type { DiffKind } from './logic';
+import { spreadBadges } from './compareMarks';
 import { clusterPins, fitInsideInsets, frame, MAX_ZOOM, STAGE_BG, wheelFactor, zoomLevel, zoomViewAt } from './view';
 import type { Insets, PinGroup, ViewBox } from './view';
 import { CHIP, chipWidth } from './roomDesigners';
@@ -62,7 +63,7 @@ interface Props {
  * A numbered change drawn over the plan (Compare). Positions in DXF metres. from: the old place, drawn as an arrow to at.
  * turn: an arc around the item from its old facing to the new one (degrees, r in metres). label: short text by the badge.
  */
-export interface PlanMark { n: number; color: string; at: { x: number; y: number }; from?: { x: number; y: number } | null; turn?: { from: number; to: number; r: number } | null; label?: string; active?: boolean }
+export interface PlanMark { n: number; color: string; at: { x: number; y: number }; from?: { x: number; y: number } | null; turn?: { from: number; to: number; r: number } | null; label?: string; active?: boolean; /** Another change is picked: its badge steps back. */ dim?: boolean }
 
 /** One room's designer chip; label = the room's label point (DXF metres), fill = avatarFill of the designer. */
 export interface RoomChip { key: string; label: Pt; initials: string; short: string; fill: string; name: string }
@@ -71,6 +72,8 @@ const PAPER = '#ffffff';
 const INK = '#2b3445';
 /** Slabs outside the walls (balconies): a light floor tone, so they read as floor and not as the stage. */
 const SLAB_FILL = '#efe9dd';
+/** Sunken floor (a step inside the front door): darker than the paper, with how far down it is in mm. */
+const SUNKEN_FILL = '#e3ddd0';
 const STAIR_LINE = '#6b7280';
 /** Half the gap between a railing's two thin lines, metres. */
 const RAIL_HALF = 0.025;
@@ -99,19 +102,25 @@ const facing = (x: number, y: number, deg: number, r: number): [number, number] 
   return [x + Math.sin(a) * r, y + Math.cos(a) * r];
 };
 
-/** Compare mark, under the badges: a dashed arrow from the old place, or the arc of a turn. */
+/** Compare mark, under the badges: an arrow from the old place, or the arc of a turn. */
 function markArrow(m: PlanMark, unit: number) {
-  const x = m.at.x, y = -m.at.y, sw = m.active ? 3 : 2;
+  const x = m.at.x, y = -m.at.y, sw = m.active ? 3 : 2.25;
   const parts = [];
   if (m.from) {
     const fx = m.from.x, fy = -m.from.y, len = Math.hypot(x - fx, y - fy);
     if (len > unit * 2) {
-      const ux = (x - fx) / len, uy = (y - fy) / len, gap = unit * 1.7;
-      const tx = x - ux * gap, ty = y - uy * gap;
+      // a long one is bowed to one side of its own direction, so two items that swapped places get two arrows and not one line
+      const ux = (x - fx) / len, uy = (y - fy) / len, bow = Math.min(0.45, Math.max(0, len - 1) * 0.16);
+      const cx = (fx + x) / 2 + uy * bow * 2, cy = (fy + y) / 2 - ux * bow * 2;
+      const el = Math.hypot(x - cx, y - cy), ex = (x - cx) / el, ey = (y - cy) / el, gap = Math.min(unit * 1.5, len * 0.3), size = Math.min(unit * 1.5, len * 0.4);
+      const tx = x - ex * gap, ty = y - ey * gap;
+      const d = `M${fx},${fy}Q${cx},${cy} ${tx - ex * size * 0.8},${ty - ey * size * 0.8}`;
       parts.push(
-        <line key="l" x1={fx} y1={fy} x2={tx - ux * unit * 0.8} y2={ty - uy * unit * 0.8} stroke={m.color} strokeWidth={sw} strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />,
-        <circle key="o" cx={fx} cy={fy} r={unit * 0.45} fill={m.color} />,
-        <path key="h" d={head(tx, ty, ux, uy, unit * 1.3)} fill={m.color} />,
+        // a white edge keeps it readable over furniture and walls
+        <path key="w" d={d} fill="none" stroke="#fff" strokeWidth={sw + 3} vectorEffect="non-scaling-stroke" />,
+        <path key="l" d={d} fill="none" stroke={MOVE_COLOR} strokeWidth={sw} vectorEffect="non-scaling-stroke" />,
+        <circle key="o" cx={fx} cy={fy} r={unit * 0.45} fill={MOVE_COLOR} stroke="#fff" strokeWidth={unit * 0.15} />,
+        <path key="h" d={head(tx, ty, ex, ey, size)} fill={MOVE_COLOR} stroke="#fff" strokeWidth={unit * 0.15} />,
       );
     }
   }
@@ -123,20 +132,20 @@ function markArrow(m: PlanMark, unit: number) {
       const [px, py] = facing(x, y, m.turn.from + d - Math.sign(d) * Math.min(10, Math.abs(d) / 2), r), len = Math.hypot(ex - px, ey - py) || 1;
       // counter-clockwise on the plan looks counter-clockwise on screen too: SVG's sweep 0
       parts.push(
-        <path key="a" d={`M${sx},${sy}A${r},${r} 0 0 ${d > 0 ? 0 : 1} ${ex},${ey}`} fill="none" stroke={m.color} strokeWidth={sw} vectorEffect="non-scaling-stroke" />,
-        <circle key="s" cx={sx} cy={sy} r={unit * 0.35} fill={m.color} />,
-        <path key="e" d={head(ex, ey, (ex - px) / len, (ey - py) / len, unit * 1.2)} fill={m.color} />,
+        <path key="a" d={`M${sx},${sy}A${r},${r} 0 0 ${d > 0 ? 0 : 1} ${ex},${ey}`} fill="none" stroke={MOVE_COLOR} strokeWidth={sw} vectorEffect="non-scaling-stroke" />,
+        <circle key="s" cx={sx} cy={sy} r={unit * 0.35} fill={MOVE_COLOR} />,
+        <path key="e" d={head(ex, ey, (ex - px) / len, (ey - py) / len, unit * 1.2)} fill={MOVE_COLOR} />,
       );
     }
   }
-  return <g key={`a${m.n}`}>{parts}</g>;
+  return parts.length ? <g key={`a${m.n}-${m.at.x},${m.at.y}`} opacity={m.dim ? 0.2 : 1}>{parts}</g> : null;
 }
 
 /** Compare mark: the numbered badge on the item and its short label. */
-function markBadge(m: PlanMark, unit: number) {
-  const x = m.at.x, y = -m.at.y, r = unit * (m.active ? 1.6 : 1.25);
+function markBadge(m: PlanMark, unit: number, at: { x: number; y: number }, i: number) {
+  const x = at.x, y = -at.y, r = unit * (m.active ? 1.6 : 1.25);
   return (
-    <g key={`b${m.n}`} data-change-mark={m.n}>
+    <g key={`b${m.n}-${i}`} data-change-mark={m.n} opacity={m.dim ? 0.35 : 1}>
       {m.active && <circle cx={x} cy={y} r={r * 1.7} fill="none" stroke={m.color} strokeWidth={2} opacity={0.45} vectorEffect="non-scaling-stroke" />}
       <circle cx={x} cy={y} r={r} fill={m.color} stroke="#fff" strokeWidth={unit * 0.25} />
       <text x={x} y={y} fontSize={r * 1.15} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700}>{m.n}</text>
@@ -268,6 +277,7 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
   const unit = vb.w / 100;
   /** Compare marks stay readable when zoomed in on one item: never under 9 cm a unit. */
   const markUnit = Math.max(unit, 0.09);
+  const badgeAt = marks ? spreadBadges(marks.map((m) => m.at), markUnit * 2.7) : [];
   const maskFill = s.walls.length ? PAPER : STAGE_BG;
 
   /** Grouped pins: zoom in until they separate; pins on the exact same spot open the first one. */
@@ -332,6 +342,15 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
         {/* slabs (balconies) under everything; then paper under the floor so the drawing stands out from the warm grey stage */}
         {slabs.map((p, i) => <path key={`slab${i}`} fill={SLAB_FILL} d={ring(p)} className="pointer-events-none" />)}
         {s.walls.map((w, i) => <path key={`p${i}`} fill={PAPER} d={ring(w.outer)} />)}
+        {(s.sunken ?? []).map((p, i) => {
+          const b = polyBox(p.outline);
+          return (
+            <g key={`sunken${i}`} className="pointer-events-none">
+              <path d={ring(p.outline)} fill={SUNKEN_FILL} stroke={STAIR_LINE} strokeWidth={1.2} vectorEffect="non-scaling-stroke" />
+              <text x={(b.minX + b.maxX) / 2} y={-b.minY - 0.12} textAnchor="middle" fontSize={0.14} fill="#64748b">−{Math.round(p.depth * 1000)}</text>
+            </g>
+          );
+        })}
         {room && <path d={ring(room)} fill={PRI} fillOpacity={0.08} stroke={PRI} strokeWidth={2} vectorEffect="non-scaling-stroke" className="pointer-events-none" />}
         {highlightRooms?.map((h) => (
           <path key={`hl-${h.key}`} d={ring(h.boundary)} style={{ fill: h.fill, stroke: h.fill }} fillOpacity={0.1} strokeWidth={2} strokeDasharray="6 3" vectorEffect="non-scaling-stroke" className="pointer-events-none" />
@@ -375,7 +394,7 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
         })}
         {/* draw order: items, then the selected or highlighted one, then lights on top (a pendant over a table stays visible and clickable) */}
         {shown.map((e, i) => ({ e, i, rank: (e.element_type === 'LIGHTING' ? 2 : 0) + (e.id === selectedId || highlight?.[e.id] ? 1 : 0) })).sort((a, b) => a.rank - b.rank || a.i - b.i).map(({ e }) => item(e))}
-        {marks && <g className="pointer-events-none">{marks.map((m) => markArrow(m, markUnit))}{marks.map((m) => markBadge(m, markUnit))}</g>}
+        {marks && <g className="pointer-events-none">{marks.map((m) => markArrow(m, markUnit))}{marks.map((m, i) => markBadge(m, markUnit, badgeAt[i], i))}</g>}
         {dimmed?.map((b, i) => <path key={`dim${i}`} d={ring(b)} fill={STAGE_BG} fillOpacity={0.62} className="pointer-events-none" />)}
         {interactive && s.rooms.map((r) => (
           <text key={`${r.name}-${r.label[0]}-${r.label[1]}`} x={r.label[0]} y={-r.label[1]} textAnchor="middle" className="pointer-events-none"

@@ -46,6 +46,24 @@ const turnOf = (a: number, b: number) => {
   return Math.round(d * 10) / 10;
 };
 
+/** Number badges pushed apart until none is closer than gap to another (same order, same unit): a lamp over its table keeps both numbers readable. */
+export function spreadBadges(points: { x: number; y: number }[], gap: number): { x: number; y: number }[] {
+  const out = points.map((p) => ({ x: p.x, y: p.y }));
+  for (let pass = 0; pass < 20; pass++) {
+    let clean = true;
+    for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
+      const a = out[i], b = out[j], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+      if (len >= gap - 1e-6) continue;
+      clean = false;
+      // on the same spot: side by side
+      const ux = len > 1e-6 ? dx / len : 1, uy = len > 1e-6 ? dy / len : 0, push = (gap - len) / 2;
+      a.x -= ux * push; a.y -= uy * push; b.x += ux * push; b.y += uy * push;
+    }
+    if (clean) break;
+  }
+  return out;
+}
+
 /** The room a point is in, or null. */
 export function roomAt(scene: SceneJson, p: { x: number; y: number }): SceneJson['rooms'][number] | null {
   for (const r of scene.rooms) {
@@ -115,20 +133,64 @@ export interface ChangeGroup {
   detail: string;
   /** Their `n` is the group's. */
   marks: ChangeMark[];
+  /** Smaller items that went along with these (the chairs of a table, the nightstands of a bed): no number of their own. */
+  members: ChangeMark[];
+}
+
+/** Items closer than this (metres) stand together. */
+const SET_GAP = 0.3;
+
+/** How far apart two footprints are (metres, 0 when they touch or overlap). Along the sides only: never more than the real distance. */
+function gapBetween(a: DesignElement, b: DesignElement): number {
+  const box = (e: DesignElement) => {
+    const r = (e.position.rotation_deg * Math.PI) / 180;
+    return { x: e.position.x, y: e.position.y, u: [Math.cos(r), Math.sin(r)], v: [-Math.sin(r), Math.cos(r)], w: e.width_mm / 2000, d: e.depth_mm / 2000 };
+  };
+  const p = box(a), q = box(b);
+  const reach = (o: typeof p, n: number[]) => Math.abs(o.u[0] * n[0] + o.u[1] * n[1]) * o.w + Math.abs(o.v[0] * n[0] + o.v[1] * n[1]) * o.d;
+  return Math.max(0, ...[p.u, p.v, q.u, q.v].map((n) => Math.abs((q.x - p.x) * n[0] + (q.y - p.y) * n[1]) - reach(p, n) - reach(q, n)));
+}
+
+/**
+ * Furniture moved as a set: a small item that stands by the same bigger one before and after belongs to it. Only plain
+ * moves join: a new product or size keeps its own line. Returns member item id → leader item id (ids on the right).
+ */
+export function movedSets(marks: ChangeMark[], a: DesignElement[], b: DesignElement[]): Map<string, string> {
+  const byA = new Map(a.map((e) => [e.id, e])), byB = new Map(b.map((e) => [e.id, e]));
+  const area = (e: DesignElement) => e.width_mm * e.depth_mm;
+  const items = marks.flatMap((m) => {
+    const was = byA.get(m.fromId ?? ''), now = byB.get(m.toId ?? '');
+    return m.kind === 'moved' && was && now ? [{ m, was, now }] : [];
+  }).sort((p, q) => area(q.now) - area(p.now));
+  const sets = new Map<string, string>(), leaders: typeof items = [];
+  for (const it of items) {
+    const lead = it.m.product || it.m.size ? undefined : leaders.find((l) => l.m.room === it.m.room && area(l.now) >= area(it.now) * 1.5
+      && gapBetween(l.was, it.was) <= SET_GAP && gapBetween(l.now, it.now) <= SET_GAP);
+    if (lead) sets.set(it.now.id, lead.now.id);
+    else leaders.push(it);
+  }
+  return sets;
 }
 
 /** Marks put together by room, then by what they say, numbered in that order. Rooms keep the order of the marks; no room comes last. */
-export function groupMarks(marks: ChangeMark[], nameOf: (m: ChangeMark) => string, detailOf: (m: ChangeMark) => string): ChangeGroup[] {
+export function groupMarks(marks: ChangeMark[], nameOf: (m: ChangeMark) => string, detailOf: (m: ChangeMark) => string, sets?: Map<string, string>): ChangeGroup[] {
   const rooms = new Map<string | null, Map<string, ChangeGroup>>();
+  const leadOf = (m: ChangeMark) => sets?.get(m.toId ?? '');
   for (const m of marks) {
+    if (leadOf(m)) continue;
     const name = nameOf(m), detail = detailOf(m), key = JSON.stringify([m.kind, name, detail]);
     const inRoom = rooms.get(m.room) ?? rooms.set(m.room, new Map()).get(m.room)!;
     const g = inRoom.get(key);
     if (g) g.marks.push(m);
-    else inRoom.set(key, { n: 0, kind: m.kind, name, room: m.room, detail, marks: [m] });
+    else inRoom.set(key, { n: 0, kind: m.kind, name, room: m.room, detail, marks: [m], members: [] });
+  }
+  const all = [...rooms.values()].flatMap((r) => [...r.values()]);
+  for (const m of marks) {
+    const lead = leadOf(m);
+    if (lead) all.find((g) => g.marks.some((x) => x.toId === lead))?.members.push(m);
   }
   const order = [...rooms.keys()].sort((a, b) => Number(a === null) - Number(b === null));
-  return order.flatMap((r) => [...rooms.get(r)!.values()]).map((g, i) => ({ ...g, n: i + 1, marks: g.marks.map((m) => ({ ...m, n: i + 1 })) }));
+  return order.flatMap((r) => [...rooms.get(r)!.values()]).map((g, i) => ({ ...g, n: i + 1, marks: g.marks.map((m) => ({ ...m, n: i + 1 })), members: g.members.map((m) => ({ ...m, n: i + 1 })) }));
 }
 
 const signed = (v: number) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0');

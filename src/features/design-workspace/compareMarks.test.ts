@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changeMarks, changesCsv, groupMarks, shiftText, turnText } from './compareMarks.ts';
+import { changeMarks, changesCsv, groupMarks, movedSets, shiftText, spreadBadges, turnText } from './compareMarks.ts';
 import { drawnSize, mountY } from './logic.ts';
 import type { DesignElement, SceneJson, VersionComparison } from './types.ts';
 
@@ -78,4 +78,23 @@ test('size in 3D: the chosen product keeps its own size; a block drawn along the
   assert.deepEqual(drawnSize(e(900, 1600, 2020, 880)), { w: 2.02, d: 0.88, turned: true });
   assert.deepEqual(drawnSize(e(800, 600, 770, 600, 'KITCHEN_BASE')), { w: 0.8, d: 0.6, turned: false });
   assert.deepEqual(drawnSize(e(800, 600, null, null)), { w: 0.8, d: 0.6, turned: false });
+});
+
+test('number badges: same spot or too close are pushed apart, the rest stay', () => {
+  const far = { x: 9, y: 9 }, p = spreadBadges([{ x: 1, y: 1 }, { x: 1, y: 1 }, { x: 1.1, y: 1.05 }, far], 0.3);
+  for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) assert.ok(Math.hypot(p[i].x - p[j].x, p[i].y - p[j].y) > 0.29);
+  assert.deepEqual(p[3], far);
+  assert.ok(p.slice(0, 3).every((q) => Math.hypot(q.x - 1, q.y - 1) < 0.5));
+});
+
+test('moved sets: chairs go with their table; far items, other rooms and new products stay on their own', () => {
+  const size = (w: number, d: number) => ({ width_mm: w, depth_mm: d });
+  const a = [el('t', 1, 1, 0, size(1200, 800)), el('c', 1, 1.7), el('swap', 1, 0.3), el('lone', 2.8, 2.8)];
+  const b = [el('t2', 1.5, 1, 90, size(1200, 800)), el('c2', 2.2, 1), el('swap2', 0.8, 1, 0, { product: { id: 'p', name: 'Ash' } as never }), el('lone2', 0.3, 2.8)];
+  const marks = changeMarks(diff({ moved: a.map((e, i) => ({ from: ref(e), to: ref(b[i]), distance: 1, rotation_deg: 0 })) }), a, b, scene);
+  const sets = movedSets(marks, a, b);
+  assert.deepEqual([...sets], [['c2', 't2']]);
+  const groups = groupMarks(marks, (m) => m.toId!, () => '', sets);
+  assert.deepEqual(groups.map((g) => [g.marks.map((m) => m.toId), g.members.map((m) => m.toId)]).sort(), [[['lone2'], []], [['swap2'], []], [['t2'], ['c2']]]);
+  assert.ok(groups.every((g, i) => g.n === i + 1 && g.members.every((m) => m.n === g.n)));
 });

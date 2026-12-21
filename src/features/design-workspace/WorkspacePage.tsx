@@ -1781,7 +1781,7 @@ export function WorkspacePage() {
                       onPick: (id) => { if (isAddedItem(id)) return; patchCanvas({ selEl: id, selComment: null }); setRightTab('item'); setPanelTab('details'); setDrawer('right'); },
                     }} />
                 ) : compareOn && compareTarget ? (
-                  <ComparePanel planRef={planRef} role={viewer.role} names={labels} fromId={compareTarget.id} toId={version.id} floorId={floorId} layers={layers} view={view2d} onViewChange={setView2d} topInset={Math.max(12, fitInsets.top - 4)}
+                  <ComparePanel planRef={planRef} role={viewer.role} names={labels} fromId={compareTarget.id} toId={version.id} fitInsets={fitInsets} floorId={floorId} layers={layers} view={view2d} onViewChange={setView2d} topInset={Math.max(12, fitInsets.top - 4)}
                     mode={compare3dOn ? '3d' : '2d'}
                     scene3d={({ version: v, floorId: fid, changes, sceneRef: cmpRef, onPickId }) => (
                       <LazyScene3D ref={(h) => { cmpRef.current = h; sceneRef.current = h; }} floors={v.floors} elements={showFurniture ? hideLights(v.elements, showLights) : NO_ELEMENTS}

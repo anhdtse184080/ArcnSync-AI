@@ -49,6 +49,8 @@ export interface SceneJson {
   slabs?: Pt[][];
   /** Stair outlines, one polygon per flight. */
   stairs?: Pt[][];
+  /** Parts of the floor lower than the rest, depth in metres (a step inside the front door for taking shoes off). */
+  sunken?: { outline: Pt[]; depth: number }[];
 }
 
 export interface Floor {

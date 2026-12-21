@@ -3,12 +3,13 @@ import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { ErrorState, Skeleton } from '@/components/ui';
 import { errorText, t } from '@/i18n';
-import { changeMarks, changesCsv, groupMarks, roomAt, shiftText, turnText } from './compareMarks';
+import { changeMarks, changesCsv, groupMarks, movedSets, roomAt, shiftText, turnText } from './compareMarks';
 import type { Change3D, ItemBox, ChangeGroup, ChangeMark } from './compareMarks';
 import { designApi } from './designApi';
 import type { DiffKind } from './logic';
 import { DIFF_COLORS, drawnSize, elementName, mountY, versionLabel } from './logic';
 import { Plan2D } from './Plan2D';
+import type { Insets } from './view';
 import type { Layers, Plan2DHandle, PlanMark, ViewBox } from './Plan2D';
 import { mergeComparison } from './roomDrafts';
 import type { ChangeLine } from './roomDrafts';
@@ -42,16 +43,45 @@ interface Props {
   planRef?: Ref<Plan2DHandle>;
   /** Height (px) of the floating toolbar over the canvas: the version labels and legend sit below it. */
   topInset?: number;
+  /** Room the floating tools take over the single plan, for Fit. */
+  fitInsets?: Insets;
   /** 2D plans side by side, or the version on the right in 3D (needs scene3d). The toolbar's 2D / 3D switch drives it. */
   mode?: '2d' | '3d';
   /** Draws the version on the right in 3D with the changes over it (the workspace passes its lazy 3D view). */
   scene3d?: (p: { version: DesignVersion; floorId: string; changes: Change3D[]; sceneRef: RefObject<CompareScene | null>; /** null: clicked beside the items. */ onPickId: (elementId: string | null) => void }) => ReactNode;
 }
 
+/** along: names of the items that moved with it. */
+type ListedGroup = ChangeGroup & { along: string };
+
 /** What Compare needs of the 3D view. */
 export interface CompareScene { focusItem(boxes: ItemBox[], room?: Pt): void }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** Old places in the drawing: grey, so orange always means "now". */
+const OLD_COLOR = '#64748b';
+const SLIDE_MS = 900;
+
+/** 0 = the older version, 1 = the newer one; goes there smoothly (at once when the viewer asked for less motion). */
+function useSlide(after: boolean): number {
+  const [at, setAt] = useState(after ? 1 : 0);
+  const now = useRef(at);
+  useEffect(() => {
+    const from = now.current, to = after ? 1 : 0;
+    if (from === to) return;
+    const set = (v: number) => { now.current = v; setAt(v); };
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { set(to); return; }
+    const start = performance.now();
+    let id = requestAnimationFrame(function step(time) {
+      const p = Math.min(1, Math.max(0, (time - start) / SLIDE_MS));
+      set(p === 1 ? to : from + (to - from) * p * p * (3 - 2 * p));
+      if (p < 1) id = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [after]);
+  return at;
+}
 
 const kindName = (k: DiffKind) => t(`compare.kind.${k}`);
 /** What a change says under the item's name. Exact offsets, turns and sizes are for the team; the homeowner reads plain words. */
@@ -74,10 +104,11 @@ const markDetail = (m: ChangeMark, homeowner: boolean) => {
 };
 
 /**
- * Compare two versions: plans side by side, or the newer one in 3D. Changes that read the same share one number. The
+ * Compare two versions on one plan (Before / After slides the furniture across), or the newer one in 3D; a merge preview keeps
+ * its two plans side by side. Changes that read the same, and items moved as a set, share one number and one arrow. The
  * drawing shows numbers only; the picked one gets its outline and its words, the rest is in the list.
  */
-export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers, view, onViewChange, planRef, topInset = 12, scene3d, mode = '2d' }: Props) {
+export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers, view, onViewChange, planRef, topInset = 12, fitInsets, scene3d, mode = '2d' }: Props) {
   const homeowner = role === 'homeowner';
   const sceneRef = useRef<CompareScene | null>(null);
   const [fetchedPair, setPair] = useState<[DesignVersion, DesignVersion] | null>(null);
@@ -85,7 +116,10 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   /** Picked line; at: which of its items the view is on (picking it again goes to the next one). */
-  const [active, setActive] = useState<{ n: number; seq: number; at: number } | null>(null);
+  const [active, setActive] = useState<{ n: number; seq: number; at: number; zoomed: boolean } | null>(null);
+  /** Which of the two versions the single plan shows; switching slides the furniture across. */
+  const [after, setAfter] = useState(true);
+  const slide = useSlide(after);
   const [kind, setKind] = useState<DiffKind | 'all'>('all');
   const [roomName, setRoom] = useState('');
   const merging = !!merge;
@@ -110,7 +144,7 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
     return () => { alive = false; };
   }, [merging, fromId, toId, floorId]);
   // another pair of versions: the old numbers and filters mean nothing
-  useEffect(() => { setActive(null); setKind('all'); setRoom(''); }, [fromId, toId, floorId]);
+  useEffect(() => { setActive(null); setKind('all'); setRoom(''); setAfter(true); }, [fromId, toId, floorId]);
 
   const clear = () => setActive(null);
   useEffect(() => {
@@ -146,7 +180,11 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
       const e = byId.get(m.toId ?? m.fromId ?? '');
       return role === 'designer' || !e ? m.name : elementName(e, role as Role);
     };
-    return groupMarks(changeMarks(diff, a, b, f.scene_json), nameOf, (m) => markDetail(m, homeowner));
+    const all = changeMarks(diff, a, b, f.scene_json);
+    return groupMarks(all, nameOf, (m) => markDetail(m, homeowner), movedSets(all, a, b)).map((g) => {
+      const names = g.members.map(nameOf);
+      return { ...g, along: [...new Set(names)].map((n) => { const k = names.filter((x) => x === n).length; return k > 1 ? `${k} × ${n}` : n; }).join(', ') };
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [diff, pair?.[0], pair?.[1], floorId, role]);
 
@@ -160,20 +198,31 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
   // lamps that are switched off in the drawing keep their line but carry no number, unless picked
   const lampIds = layers.lights ? null : new Set(pair.flatMap((v) => v.elements.filter((e) => e.element_type === 'LIGHTING').map((e) => e.id)));
   const marks = shown.flatMap((g) => g.marks).filter((m) => m.n === activeGroup?.n || !lampIds?.has(m.toId ?? m.fromId ?? ''));
+  const lampOff = (m: ChangeMark) => !!lampIds?.has(m.toId ?? m.fromId ?? '');
+  // the items of a set carry no number and no arrow of their own; picked, their old places show too
+  const activeMembers = (activeGroup?.members ?? []).filter((m) => !lampOff(m));
   const color = (m: ChangeMark) => DIFF_COLORS[m.kind];
-  // right: where things are now, arrows from where they were; left: badges where they were
+  const isOn = (m: ChangeMark) => m.n === activeGroup?.n;
+  // right: where things are now, one arrow per change from where it was; left: where they were
   const right: PlanMark[] = marks.map((m) => ({
-    n: m.n, color: color(m), at: m.at, from: m.from, active: m.n === activeGroup?.n,
-    turn: m.turn ? { from: m.rotFrom, to: m.rotTo, r: m.radius } : null,
+    n: m.n, color: color(m), at: m.at, from: m.from, active: isOn(m), dim: !!activeGroup && !isOn(m),
+    // moved as well: the dashed old outline already shows how it faced
+    turn: m.turn && !m.from ? { from: m.rotFrom, to: m.rotTo, r: m.radius } : null,
     label: m === activeMark && !homeowner ? [shiftText(m), turnText(m)].filter(Boolean).join(' · ') || undefined : undefined,
   }));
-  const left: PlanMark[] = marks.filter((m) => m.fromId).map((m) => ({ n: m.n, color: color(m), at: m.from ?? m.at, active: m.n === activeGroup?.n }));
+  const left: PlanMark[] = marks.filter((m) => m.fromId).map((m) => ({ n: m.n, color: color(m), at: m.from ?? m.at, active: isOn(m), dim: !!activeGroup && !isOn(m) }));
+  // the colour follows the list: filtered out, or another change picked, is plain furniture again
+  const tint = (h: Record<string, DiffKind>) => {
+    if (!activeGroup && shown.length === groups.length) return h;
+    const ids = new Set((activeGroup ? [activeGroup] : shown).flatMap((g) => [...g.marks, ...g.members]).flatMap((m) => [m.fromId, m.toId]));
+    return Object.fromEntries(Object.entries(h).filter(([id]) => ids.has(id)));
+  };
   const byId = new Map(pair[0].elements.map((e) => [e.id, e]));
-  const ghosts = marks.flatMap((m) => {
+  const ghosts = [...marks, ...activeMembers].flatMap((m, i) => {
     const old = m.fromId ? byId.get(m.fromId) : undefined;
     if (!old) return [];
-    if (m.kind === 'removed') return [{ id: `g${m.n}`, element: old, color: DIFF_COLORS.removed, cross: true }];
-    return m.kind === 'moved' && (m.from || m.turn) ? [{ id: `g${m.n}`, element: old }] : [];
+    if (m.kind === 'removed') return [{ id: `g${m.n}-${i}`, element: old, color: DIFF_COLORS.removed, cross: true }];
+    return m.kind === 'moved' && (m.from || m.turn) && (!activeGroup || isOn(m)) ? [{ id: `g${m.n}-${i}`, element: old, color: OLD_COLOR }] : [];
   });
   // zoom in to about 7 m around the item
   const elsB = new Map(pair[1].elements.map((e) => [e.id, e]));
@@ -184,7 +233,7 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
     const { w, d, turned } = drawnSize(e);
     return { x: e.position.x, y: e.position.y, z: mountY(e, wallH, heightOf(e)), rot: e.position.rotation_deg + (turned ? 90 : 0), w, d, h: heightOf(e) };
   };
-  const changes3d: Change3D[] = marks.map((m) => {
+  const changes3d: Change3D[] = [...marks, ...activeMembers].map((m) => {
     const old = m.fromId ? byId.get(m.fromId) : undefined, now = m.toId ? elsB.get(m.toId) : undefined;
     const on = m.n === activeGroup?.n, it = now ?? old;
     const ghostOf = old && on && (m.kind === 'removed' || m.from) ? boxOf(old) : null;
@@ -200,7 +249,7 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
     const same = active?.n === g.n;
     if (same && (at === undefined ? active.at + 1 >= g.marks.length : at === active.at)) { clear(); return; }
     const next = at ?? (same ? active.at + 1 : 0);
-    setActive((a) => ({ n: g.n, seq: (a?.seq ?? 0) + 1, at: next }));
+    setActive((a) => ({ n: g.n, seq: (a?.seq ?? 0) + 1, at: next, zoomed: !!view }));
     const m = g.marks[next];
     // clicked in the drawing: it is already in view
     if (mode !== '3d' || at !== undefined) return;
@@ -213,10 +262,16 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
     if (id) for (const g of shown) {
       const i = g.marks.findIndex((m) => m.toId === id || m.fromId === id);
       if (i >= 0) { pick(g, i); return; }
+      if (g.members.some((m) => m.toId === id || m.fromId === id)) { pick(g, 0); return; }
     }
     clear(); // empty space, or an item that did not change
   };
-  const focus = activeMark && active ? { key: `${active.n}-${active.seq}`, x: activeMark.at.x, y: activeMark.at.y, width: 7 } : null;
+  // both places of a move in view, about 7 m around them or more; the whole plan already in view stays as it is
+  const was = activeMark?.from ?? activeMark?.at;
+  const focus = activeMark && was && active && (merging || active.zoomed) ? {
+    key: `${active.n}-${active.seq}`, x: (activeMark.at.x + was.x) / 2, y: (activeMark.at.y + was.y) / 2,
+    width: Math.max(7, Math.hypot(activeMark.at.x - was.x, activeMark.at.y - was.y) + 4),
+  } : null;
 
   const half = (v: DesignVersion, h: Record<string, DiffKind>, planMarks: PlanMark[], isRight: boolean) => {
     const f = floorOf(v);
@@ -224,9 +279,39 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
     return (
       <div className="relative min-h-0 min-w-0">
         <span style={{ top: topInset }} className="absolute left-3 z-10 rounded-md bg-surface px-2 py-0.5 text-xs font-semibold text-ink shadow-card">{names?.[v.id] ?? versionLabel(v.label, role)}</span>
-        {f && <Plan2D ref={isRight ? planRef : undefined} floor={f} elements={v.elements.filter((e) => e.floor_id === f.id)} layers={layers} highlight={h} view={view} onViewChange={onViewChange}
+        {f && <Plan2D ref={isRight ? planRef : undefined} floor={f} elements={v.elements.filter((e) => e.floor_id === f.id)} layers={layers} highlight={tint(h)} view={view} onViewChange={onViewChange}
           marks={planMarks} ghosts={isRight ? ghosts : undefined} focus={isRight ? focus : undefined}
           selectedId={sel} onSelect={(e) => { if (!merge) pickId(e?.id ?? null); else if (e && h[e.id]) merge.onPick(e.id); }} />}
+      </div>
+    );
+  };
+  /** One plan for both versions. On the way between them the newer version's items stand part of the way. */
+  const single = () => {
+    const [was, now] = pair, atStart = slide === 0, atEnd = slide === 1;
+    const v = atStart ? was : now, f = floorOf(v);
+    if (!f) return null;
+    const moving = new Map(atStart || atEnd ? [] : groups.flatMap((g) => [...g.marks, ...g.members]).filter((m) => m.kind === 'moved' && m.toId).map((m) => [m.toId!, m]));
+    const els = v.elements.filter((e) => e.floor_id === f.id).map((e) => {
+      const m = moving.get(e.id);
+      if (!m) return e;
+      const from = m.from ?? m.at;
+      return { ...e, position: { ...e.position, x: from.x + (m.at.x - from.x) * slide, y: from.y + (m.at.y - from.y) * slide, rotation_deg: m.rotFrom + m.turn * slide } };
+    });
+    const side = (on: boolean, version: DesignVersion, word: string) => (
+      <button type="button" aria-pressed={after === on} onClick={() => setAfter(on)}
+        className={`rounded-md px-2.5 py-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand ${after === on ? 'bg-brand text-surface' : 'text-ink-2 hover:bg-muted'}`}>
+        {word} · {names?.[version.id] ?? versionLabel(version.label, role)}
+      </button>
+    );
+    return (
+      <div className="relative min-w-0 flex-1">
+        <div role="group" aria-label={t('compare.title')} style={{ top: topInset }} className="absolute left-3 z-10 flex gap-1 rounded-lg bg-surface p-1 shadow-card">
+          {side(false, was, t('compare.before'))}
+          {side(true, now, t('compare.after'))}
+        </div>
+        <Plan2D ref={planRef} floor={f} elements={els} layers={layers} highlight={tint(atStart ? hl.a : hl.b)} view={view} onViewChange={onViewChange}
+          fitInsets={fitInsets && { ...fitInsets, top: fitInsets.top + 40 }} marks={atStart ? left : atEnd ? right : undefined} ghosts={atEnd ? ghosts : undefined} focus={focus}
+          selectedId={activeMark ? (atStart ? activeMark.fromId : activeMark.toId) : null} onSelect={(e) => pickId(e?.id ?? null)} />
       </div>
     );
   };
@@ -239,14 +324,14 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
           </span>
           {scene3d({ version: pair[1], floorId: (floorOf(pair[1]) ?? pair[1].floors[0])?.id ?? floorId, changes: changes3d, sceneRef, onPickId: pickId })}
         </div>
-      ) : (
+      ) : !merge ? single() : (
         <div className="grid min-w-0 flex-1 grid-cols-2 gap-px">
           {half(pair[0], hl.a, left, false)}
           {half(pair[1], hl.b, right, true)}
         </div>
       )}
       {diff && (
-        <ChangeList groups={groups} shown={shown} diff={diff} active={activeGroup?.n ?? null} topInset={topInset} wide={!merging}
+        <ChangeList groups={groups} shown={shown} diff={diff} active={activeGroup?.n ?? null} topInset={topInset} wide={!merging} plan={mode === "2d"}
           kind={kind} onKind={setKind} room={roomName} onRoom={setRoom} onPick={pick} onClear={clear}
           // a sheet of coordinates is for the team
           csvName={homeowner ? null : `${names?.[pair[0].id] ?? pair[0].label} - ${names?.[pair[1].id] ?? pair[1].label}`} />
@@ -256,7 +341,7 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
 }
 
 const exportCsv = (groups: ChangeGroup[], fileName: string) => {
-  const marks = groups.flatMap((g) => g.marks.map((m) => ({ ...m, name: g.name })));
+  const marks = groups.flatMap((g) => [...g.marks, ...g.members].map((m) => ({ ...m, name: g.name })));
   const url = URL.createObjectURL(new Blob([changesCsv(marks, kindName)], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;
@@ -269,10 +354,12 @@ const exportCsv = (groups: ChangeGroup[], fileName: string) => {
  * The changes by room, a column right of the drawing: filter by kind and room, click a line to bring its item to the middle
  * (again: the next one it stands for, then none). Walls and doors that changed have no item: they get a line at the top.
  */
-function ChangeList({ groups, shown, diff, active, topInset, wide, kind, onKind, room, onRoom, onPick, onClear, csvName }: {
-  groups: ChangeGroup[]; shown: ChangeGroup[]; diff: VersionComparison; active: number | null; topInset: number;
+function ChangeList({ groups, shown, diff, active, topInset, wide, plan, kind, onKind, room, onRoom, onPick, onClear, csvName }: {
+  groups: ListedGroup[]; shown: ListedGroup[]; diff: VersionComparison; active: number | null; topInset: number;
   /** As wide as the workspace's right column, whose place it takes. */
   wide: boolean;
+  /** Beside the 2D plan: says what its dashed outlines and arrows are. */
+  plan: boolean;
   kind: DiffKind | 'all'; onKind: (k: DiffKind | 'all') => void; room: string; onRoom: (r: string) => void;
   onPick: (g: ChangeGroup) => void; onClear: () => void; csvName: string | null;
 }) {
@@ -280,7 +367,7 @@ function ChangeList({ groups, shown, diff, active, topInset, wide, kind, onKind,
   const listRef = useRef<HTMLDivElement>(null);
   // picked in the drawing: its line comes into view
   useEffect(() => { if (active) listRef.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }); }, [active]);
-  const count = (list: ChangeGroup[]) => list.reduce((n, g) => n + g.marks.length, 0);
+  const count = (list: ChangeGroup[]) => list.reduce((n, g) => n + g.marks.length + g.members.length, 0);
   const kinds = (['added', 'removed', 'moved', 'replaced', 'changed'] as DiffKind[]).filter((k) => groups.some((g) => g.kind === k));
   const rooms = [...new Set(groups.map((g) => g.room).filter((r): r is string => !!r))];
   const structural = [diff.walls_changed && t('compare.wallsChanged'), diff.openings_changed && t('compare.doorsChanged')].filter(Boolean) as string[];
@@ -315,6 +402,9 @@ function ChangeList({ groups, shown, diff, active, topInset, wide, kind, onKind,
                   </span>
                 ))}
               </div>
+              {plan && kinds.includes('moved') && (
+                <p className="mt-1 flex items-center gap-1.5"><span aria-hidden className="h-2.5 w-3.5 shrink-0 border border-dashed" style={{ borderColor: OLD_COLOR }} />{t('compare.oldPlace')}</p>
+              )}
               {sameLayout && <p className="mt-1">{t('compare.sameLayout')}</p>}
             </div>
           )}
@@ -348,6 +438,7 @@ function ChangeList({ groups, shown, diff, active, topInset, wide, kind, onKind,
                         <span className="min-w-0 flex-1">
                           <span className="line-clamp-2 font-medium text-ink">{g.name}</span>
                           <span className="line-clamp-2 text-xs tabular-nums text-ink-2">{g.detail}</span>
+                          {g.along && <span className="line-clamp-2 text-xs text-ink-2">{t('compare.along', { items: g.along })}</span>}
                         </span>
                         {g.marks.length > 1 && <span className="shrink-0 text-xs font-medium tabular-nums text-subtext">×{g.marks.length}</span>}
                       </button>

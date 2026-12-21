@@ -304,6 +304,8 @@ export function markDiscontinued<T extends Pick<DesignElement, 'id' | 'product'>
 export const isQuietOptionsError = (e: unknown) => (e as { code?: string } | null)?.code === 'PREVIOUS_MILESTONE_UNPAID';
 
 export type DiffKind = 'added' | 'removed' | 'moved' | 'replaced' | 'changed';
+/** Compare arrows: blue, apart from the orange, green and red of the items they point at. */
+export const MOVE_COLOR = '#1d4ed8';
 export const DIFF_COLORS: Record<DiffKind, string> = { added: '#16a34a', removed: '#dc2626', moved: '#d97706', replaced: '#7c3aed', changed: '#2563eb' };
 
 export type CommentKind = 'element' | 'point' | 'general';

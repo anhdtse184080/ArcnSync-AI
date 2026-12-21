@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { door, floorOf, furnitureLeds, skirting, wallMaterial, windowUnit } from './interiorFinish';
+import { door, entryFloor, floorOf, furnitureLeds, skirting, trimMaterial, wallMaterial, windowUnit } from './interiorFinish';
 import type { StyleLook } from './styleLook';
 import { getRoomBoundary, pointInLoop } from './rooms';
 import { changeMarks3d, disposeMarks3d } from './compare3d';
@@ -18,8 +18,9 @@ import { designApi } from './designApi';
 import { drawnSize, isSlider, fitLightModel, isApiModelPath, mountOverride, mountY } from './logic';
 import { floorSlabs, holesIn, pickLamps, polyBox, railingSegments, STAIR_STEPS, stairFlights, stairOpenings, stairSteps } from './structure';
 import type { Box2D } from './structure';
+import { cutPits, inPoly, sunkenPit } from './sunken';
 import { ceilingHeight, MAX_ZOOM, MIN_ZOOM, STAGE_BG, wheelFactor } from './view';
-import { LAMP_LAYER, createPost, LOOK, pixelRatioFor } from './renderQuality';
+import { insetPoly, LAMP_LAYER, createPost, LOOK, pixelRatioFor } from './renderQuality';
 import type { Post, RenderQuality } from './renderQuality';
 import type { ClickPoint } from './Plan2D';
 import type { DesignElement, Opening, Pt, VersionFloor } from './types';
@@ -140,16 +141,54 @@ function holedGeometry(poly: Pt[], holes: readonly Pt[][], thickness: number) {
 const boxPoly = (b: Box2D): Pt[] => [[b.minX, b.minY], [b.maxX, b.minY], [b.maxX, b.maxY], [b.minX, b.maxY]];
 /**
  * A slab of any outline (balcony, scene slab, a floor with a stairwell), top at y = top. ExtrudeGeometry's cap UVs are
- * the shape's metres. holes: stairwells, kept to the ones over this outline's box.
+ * the shape's metres. holes: stairwells, kept to the ones over this outline's box. pits: sunken floors, cut out of
+ * it; the slab is then thick enough to hold them and gets one plain, flat underside.
  */
-function slabShape(poly: Pt[], thickness: number, top: number, holes: readonly Pt[][] = [], look: StyleLook = 'default') {
-  const geo = holedGeometry(poly, holesIn(holes, polyBox(poly)), thickness);
+function slabShape(poly: Pt[], thickness: number, top: number, holes: readonly Pt[][] = [], look: StyleLook = 'default', pits: readonly Pt[][] = []) {
+  const stairs = holesIn(holes, polyBox(poly)), cut = cutPits(poly, pits);
+  const geo = holedGeometry(cut.outline, [...stairs, ...cut.holes], thickness);
   const { edge, wood } = slabMaterials(1, 1, look);
   // groups: 0 = the two caps (top and bottom after rotateX), 1 = the sides
   const m = own(new THREE.Mesh(geo, [wood, edge])) as THREE.Mesh;
   m.position.y = top - thickness;
   m.receiveShadow = true;
+  if (pits.length) {
+    const under = own(new THREE.Mesh(holedGeometry(poly, stairs, 0.002), edge.clone())) as THREE.Mesh;
+    under.position.y = -0.002;
+    m.add(under);
+  }
   return m;
+}
+/** Width of the boards round a sunken floor, metres. */
+const PIT_EDGE = 0.04;
+const PIT_FLOOR = 0.05;
+type SunkenPit = ReturnType<typeof sunkenPit> & { outline: Pt[]; depth: number };
+/** A sunken floor: its tiles, the walls carried down to them and the step up to the room, in the look's trim. */
+function pitFloor(p: SunkenPit, wall: THREE.Material, look: StyleLook) {
+  const g = new THREE.Group();
+  const f = entryFloor(), map = f.map.clone();
+  map.repeat.set(1 / f.size, 1 / f.size);
+  map.needsUpdate = true;
+  const floor = own(new THREE.Mesh(holedGeometry(p.loop, [], PIT_FLOOR), [new THREE.MeshStandardMaterial({ map, color: f.color, roughness: f.roughness }), new THREE.MeshStandardMaterial({ color: SLAB_EDGE, roughness: 0.9 })])) as THREE.Mesh;
+  floor.position.y = -p.depth - PIT_FLOOR;
+  g.add(floor);
+  p.edges.forEach((e, i) => {
+    if (e.kind === 'sill') return;
+    const n = p.edges.length, prev = p.edges[(i + n - 1) % n], next = p.edges[(i + 1) % n];
+    const len = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]), ux = (e.b[0] - e.a[0]) / len, uy = (e.b[1] - e.a[1]) / len;
+    const left = (q: Pt, r: Pt) => ux * (r[1] - q[1]) - uy * (r[0] - q[0]) > 1e-6;
+    // run on round an outer corner so two boards close it; never into a doorway
+    const from = prev.kind !== 'sill' && left(prev.b, prev.a) ? -PIT_EDGE : 0, to = next.kind !== 'sill' && left(next.a, next.b) ? len + PIT_EDGE : len;
+    // beside the doorway: the end of the slab, seen from outside
+    const jamb = prev.kind === 'sill' || next.kind === 'sill';
+    const step = e.kind === 'step', h = p.depth + (step ? 0.004 : 0), mid = (from + to) / 2;
+    const m = own(new THREE.Mesh(new THREE.BoxGeometry(to - from, h, PIT_EDGE), step ? trimMaterial(look) : jamb ? new THREE.MeshStandardMaterial({ color: SLAB_EDGE, roughness: 0.9 }) : wall)) as THREE.Mesh;
+    m.position.set(e.a[0] + ux * mid + (uy * PIT_EDGE) / 2, h / 2 - p.depth, -(e.a[1] + uy * mid - (ux * PIT_EDGE) / 2));
+    m.rotation.y = Math.atan2(uy, ux);
+    g.add(m);
+  });
+  g.traverse((o) => { o.receiveShadow = true; });
+  return g;
 }
 const RAIL_GLASS = { color: '#cfe3ea', transparent: true, opacity: 0.35, depthWrite: false, roughness: 0.1 } as const;
 const RAIL_METAL = '#3a3d42';
@@ -655,9 +694,25 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
     return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < s.wall_thickness + 0.05;
   }));
   const roomLoops = s.rooms.flatMap((r) => { const b = getRoomBoundary(s, r); return b ? [b] : []; });
+  // sunken floors, and how far the doors standing on them go down with them
+  const doors = s.openings.filter((o) => o.type === 'door'), drops = new Map<Opening, number>();
+  const pits: SunkenPit[] = (s.sunken ?? []).map((z) => {
+    // on an upper storey it stays inside the slab
+    const depth = Math.min(z.depth, storeySlab == null ? Infinity : storeySlab - PIT_FLOOR);
+    const p = sunkenPit(z.outline, doors.map((o) => {
+      const c = cuts.get(o)?.middle ?? frameOf(o).centre;
+      return { x: c[0], y: c[1], rotation: o.rotation, width: o.width, thickness: cuts.get(o)?.thickness ?? s.wall_thickness };
+    }), roomLoops);
+    if (depth > 0.01) p.lowered.forEach((i) => drops.set(doors[i], depth));
+    return { ...p, outline: z.outline, depth };
+  }).filter((p) => p.depth > 0.01);
+  const pitHoles = pits.map((p) => insetPoly(p.loop, -PIT_EDGE));
+  // the ground slab holds its sunken floors instead of letting them hang out below
+  const slabH = storeySlab ?? Math.max(0.05, ...pits.map((p) => p.depth + PIT_FLOOR));
   for (const o of s.openings) {
-    const door = o.type === 'door';
-    const sill = door ? 0 : 0.9, h = Math.min(door ? 2.1 : 1.2, H - sill);
+    const door = o.type === 'door', drop = drops.get(o) ?? 0;
+    // a lowered door is that much taller: its head stays in line with the other doors
+    const sill = door ? -drop : 0.9, h = Math.min(door ? 2.1 : 1.2, door ? H : H - sill) + drop;
     const cut = cuts.get(o) ?? (o.wall_kind === 'segment' ? { thickness: s.wall_thickness, middle: frameOf(o).centre } : null);
     const mid = cut?.middle ?? frameOf(o).centre;
     if (cut) {
@@ -677,15 +732,23 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
     m.rotation.y = o.rotation;
     g.add(m);
   }
-  g.add(skirting(s.rooms, s.openings.filter((o) => o.type === 'door').map((o) => {
+  const gaps = doors.map((o) => {
     const c = cuts.get(o)?.middle ?? frameOf(o).centre;
     return { x: c[0], y: c[1], rotation: o.rotation, width: o.width };
-  }), s.wall_thickness, look));
+  });
+  // along a sunken floor the skirting is down on that floor, with none on the step itself
+  const wallsOf = (p: SunkenPit, step: boolean) => p.edges.flatMap((e): [Pt, Pt][] => ((e.kind === 'step') === step ? [[e.a, e.b]] : []));
+  g.add(skirting(s.rooms, gaps, s.wall_thickness, look, (s.railings ?? []).flatMap(railingSegments), pits.flatMap((p) => wallsOf(p, false))));
+  for (const p of pits) {
+    const low = skirting([{ boundary: p.outline }], gaps, s.wall_thickness, look, [], wallsOf(p, true));
+    low.position.y = -p.depth;
+    g.add(pitFloor(p, wallMat, look), low);
+  }
   const fb = storeySlab != null ? wallBounds(f) : null;
   // With a stairwell the slab is the same rectangle with the hole cut out; without one it stays the box it always was.
   if (fb && storeySlab != null) {
-    if (openings.length) {
-      g.add(slabShape(boxPoly({ minX: fb.cx - fb.w / 2, maxX: fb.cx + fb.w / 2, minY: fb.cy - fb.d / 2, maxY: fb.cy + fb.d / 2 }), storeySlab, 0, openings, look));
+    if (openings.length || pits.length) {
+      g.add(slabShape(boxPoly({ minX: fb.cx - fb.w / 2, maxX: fb.cx + fb.w / 2, minY: fb.cy - fb.d / 2, maxY: fb.cy + fb.d / 2 }), storeySlab, 0, openings, look, pitHoles));
     } else {
       const slab = slabBox(fb.w, storeySlab, fb.d, look);
       slab.position.set(fb.cx, -storeySlab / 2, -fb.cy);
@@ -698,8 +761,8 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
       return { cx: c.x, cy: -c.z, w: size.x, d: size.z };
     })();
     const box2 = { minX: wb.cx - wb.w / 2 - 0.05, maxX: wb.cx + wb.w / 2 + 0.05, minY: wb.cy - wb.d / 2 - 0.05, maxY: wb.cy + wb.d / 2 + 0.05 };
-    if (openings.length) {
-      g.add(slabShape(boxPoly(box2), 0.05, 0, openings, look));
+    if (openings.length || pits.length) {
+      g.add(slabShape(boxPoly(box2), slabH, 0, openings, look, pitHoles));
     } else {
       const slab = slabBox(wb.w + 0.1, 0.05, wb.d + 0.1, look);
       slab.position.set(wb.cx, -0.025, -wb.cy);
@@ -707,7 +770,7 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
     }
   }
   // Slabs, railings and stairs: added after the usual floor above, so a drawing without them looks exactly as before.
-  for (const poly of floorSlabs(s)) g.add(slabShape(poly, storeySlab ?? 0.05, SLAB_LIFT, openings, look));
+  for (const poly of floorSlabs(s)) g.add(slabShape(poly, slabH, SLAB_LIFT, openings, look, pitHoles));
   const railH = s.railing_height ?? 1.1;
   const railMetal = new THREE.MeshStandardMaterial({ color: RAIL_METAL, metalness: 0.6, roughness: 0.4 });
   for (const r of s.railings ?? []) {
@@ -767,7 +830,9 @@ function buildFloor(f: VersionFloor, els: DesignElement[], models: Ctx['models']
     const h = KITCHEN_RUN.has(e.category?.code ?? '') && runH > 0 ? runH : (e.product?.height_mm ?? e.height_mm) / 1000;
     const item = new THREE.Group();
     item.userData.elementId = e.id;
-    item.position.set(e.position.x, mountY(e, s.wall_height, h), -e.position.y);
+    // furniture on a sunken floor stands on it
+    const pit = e.element_type === 'FURNITURE' ? pits.find((p) => inPoly([e.position.x, e.position.y], p.outline)) : undefined;
+    item.position.set(e.position.x, mountY(e, s.wall_height, h) - (pit?.depth ?? 0), -e.position.y);
     item.rotation.y = (rot * Math.PI) / 180;
     // against a wall the product keeps its back where the drawing has it, instead of growing into the wall or leaving a gap
     const blockD = (turned ? e.width_mm : e.depth_mm) / 1000;

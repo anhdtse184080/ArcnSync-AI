@@ -79,6 +79,7 @@ const scene = (s: Raw): SceneJson => ({
   railing_height: s.railingHeight ?? 1.1,
   slabs: (s.slabs ?? []).filter((p: Raw) => p?.length >= 3),
   stairs: (s.stairs ?? []).filter((p: Raw) => p?.length >= 3),
+  sunken: (s.sunken ?? []).filter((p: Raw) => p?.outline?.length >= 3 && p.depth > 0).map((p: Raw) => ({ outline: p.outline, depth: p.depth })),
   openings: (s.openings ?? []).map((o: Raw): Opening => ({
     handle: o.handle, code: o.blockName, type: o.type === 'DOOR' ? 'door' : 'window', x: o.x, y: o.y,
     rotation: o.rotation, width: o.width, wall_kind: o.wallKind, wall_index: o.wallIndex,
