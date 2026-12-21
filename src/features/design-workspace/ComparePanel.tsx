@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { ErrorState, Skeleton } from '@/components/ui';
 import { errorText, t } from '@/i18n';
-import { changeMarks, changesCsv, groupMarks, movedSets, roomAt, shiftText, turnText } from './compareMarks';
+import { changeMarks, changesCsv, groupMarks, movedSets, roomAt, shiftText, turnText, withoutUnchosen } from './compareMarks';
 import type { Change3D, ItemBox, ChangeGroup, ChangeMark } from './compareMarks';
 import { designApi } from './designApi';
 import type { DiffKind } from './logic';
@@ -169,10 +169,11 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
   }, [diff, merging]);
 
   const floorOf = (v: DesignVersion) => v.floors.find((f) => f.id === floorId) ?? v.floors[0];
-  const groups = useMemo(() => {
-    if (!diff || !pair) return [];
+  const { groups, unchosen } = useMemo(() => {
+    const none = { groups: [] as ListedGroup[], unchosen: 0 };
+    if (!diff || !pair) return none;
     const f = floorOf(pair[1]) ?? floorOf(pair[0]);
-    if (!f) return [];
+    if (!f) return none;
     const on = (v: DesignVersion) => v.elements.filter((e) => e.floor_id === f.id);
     const a = on(pair[0]), b = on(pair[1]), byId = new Map([...a, ...b].map((e) => [e.id, e]));
     // only the designer works with block names
@@ -180,11 +181,14 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
       const e = byId.get(m.toId ?? m.fromId ?? '');
       return role === 'designer' || !e ? m.name : elementName(e, role as Role);
     };
-    const all = changeMarks(diff, a, b, f.scene_json);
-    return groupMarks(all, nameOf, (m) => markDetail(m, homeowner), movedSets(all, a, b)).map((g) => {
+    const every = changeMarks(diff, a, b, f.scene_json);
+    const { marks: all, unchosen: open } = merging ? { marks: every, unchosen: 0 } : withoutUnchosen(every);
+    const list = groupMarks(all, nameOf, (m) => markDetail(m, homeowner), movedSets(all, a, b)).map((g) => {
       const names = g.members.map(nameOf);
       return { ...g, along: [...new Set(names)].map((n) => { const k = names.filter((x) => x === n).length; return k > 1 ? `${k} × ${n}` : n; }).join(', ') };
     });
+    // the added items have none either
+    return { groups: list, unchosen: open && b.filter((e) => !e.product).length };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [diff, pair?.[0], pair?.[1], floorId, role]);
 
@@ -213,7 +217,7 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
   const left: PlanMark[] = marks.filter((m) => m.fromId).map((m) => ({ n: m.n, color: color(m), at: m.from ?? m.at, active: isOn(m), dim: !!activeGroup && !isOn(m) }));
   // the colour follows the list: filtered out, or another change picked, is plain furniture again
   const tint = (h: Record<string, DiffKind>) => {
-    if (!activeGroup && shown.length === groups.length) return h;
+    if (merging && !activeGroup && shown.length === groups.length) return h;
     const ids = new Set((activeGroup ? [activeGroup] : shown).flatMap((g) => [...g.marks, ...g.members]).flatMap((m) => [m.fromId, m.toId]));
     return Object.fromEntries(Object.entries(h).filter(([id]) => ids.has(id)));
   };
@@ -331,7 +335,7 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
         </div>
       )}
       {diff && (
-        <ChangeList groups={groups} shown={shown} diff={diff} active={activeGroup?.n ?? null} topInset={topInset} wide={!merging} plan={mode === "2d"}
+        <ChangeList groups={groups} shown={shown} unchosen={unchosen} diff={diff} active={activeGroup?.n ?? null} topInset={topInset} wide={!merging} plan={mode === "2d"}
           kind={kind} onKind={setKind} room={roomName} onRoom={setRoom} onPick={pick} onClear={clear}
           // a sheet of coordinates is for the team
           csvName={homeowner ? null : `${names?.[pair[0].id] ?? pair[0].label} - ${names?.[pair[1].id] ?? pair[1].label}`} />
@@ -354,8 +358,8 @@ const exportCsv = (groups: ChangeGroup[], fileName: string) => {
  * The changes by room, a column right of the drawing: filter by kind and room, click a line to bring its item to the middle
  * (again: the next one it stands for, then none). Walls and doors that changed have no item: they get a line at the top.
  */
-function ChangeList({ groups, shown, diff, active, topInset, wide, plan, kind, onKind, room, onRoom, onPick, onClear, csvName }: {
-  groups: ListedGroup[]; shown: ListedGroup[]; diff: VersionComparison; active: number | null; topInset: number;
+function ChangeList({ groups, shown, unchosen, diff, active, topInset, wide, plan, kind, onKind, room, onRoom, onPick, onClear, csvName }: {
+  groups: ListedGroup[]; shown: ListedGroup[]; /** Items without a product yet, not listed as changes. */ unchosen: number; diff: VersionComparison; active: number | null; topInset: number;
   /** As wide as the workspace's right column, whose place it takes. */
   wide: boolean;
   /** Beside the 2D plan: says what its dashed outlines and arrows are. */
@@ -377,7 +381,7 @@ function ChangeList({ groups, shown, diff, active, topInset, wide, plan, kind, o
   const top = { '--cmp-top': `${topInset}px` } as CSSProperties;
   const width = wide ? 'w-64 lg:w-[320px] xl:w-[340px]' : 'w-64';
   if (!groups.length && !structural.length) {
-    return <div style={top} className={`${width} shrink-0 bg-surface pt-[var(--cmp-top)] text-[13px] text-ink-2 lg:pt-3`}><p className="px-4">{t('compare.same')}</p></div>;
+    return <div style={top} className={`${width} shrink-0 bg-surface pt-[var(--cmp-top)] text-[13px] text-ink-2 lg:pt-3`}><p className="px-4">{unchosen ? t('compare.unchosen', { n: unchosen }) : t('compare.same')}</p></div>;
   }
   return (
     <section style={top} aria-label={t('compare.whatChanged')}
@@ -405,6 +409,7 @@ function ChangeList({ groups, shown, diff, active, topInset, wide, plan, kind, o
               {plan && kinds.includes('moved') && (
                 <p className="mt-1 flex items-center gap-1.5"><span aria-hidden className="h-2.5 w-3.5 shrink-0 border border-dashed" style={{ borderColor: OLD_COLOR }} />{t('compare.oldPlace')}</p>
               )}
+              {unchosen > 0 && <p className="mt-1">{t('compare.unchosen', { n: unchosen })}</p>}
               {sameLayout && <p className="mt-1">{t('compare.sameLayout')}</p>}
             </div>
           )}

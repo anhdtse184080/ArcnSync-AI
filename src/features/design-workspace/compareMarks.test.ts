@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changeMarks, changesCsv, groupMarks, movedSets, shiftText, spreadBadges, turnText } from './compareMarks.ts';
+import { changeMarks, changesCsv, groupMarks, movedSets, shiftText, spreadBadges, turnText, withoutUnchosen } from './compareMarks.ts';
 import { drawnSize, mountY } from './logic.ts';
 import type { DesignElement, SceneJson, VersionComparison } from './types.ts';
 
@@ -97,4 +97,13 @@ test('moved sets: chairs go with their table; far items, other rooms and new pro
   const groups = groupMarks(marks, (m) => m.toId!, () => '', sets);
   assert.deepEqual(groups.map((g) => [g.marks.map((m) => m.toId), g.members.map((m) => m.toId)]).sort(), [[['lone2'], []], [['swap2'], []], [['t2'], ['c2']]]);
   assert.ok(groups.every((g, i) => g.n === i + 1 && g.members.every((m) => m.n === g.n)));
+});
+
+test('no product chosen yet is not a change: counted, not marked; a move stays, a real swap too', () => {
+  const p = (id: string) => ({ product: { id, name: id } as never });
+  const a = [el('a', 1, 1, 0, p('x')), el('m', 2, 2, 0, p('x')), el('s', 1, 2, 0, p('x'))], b = [el('a2', 1, 1), el('m2', 2.5, 2), el('s2', 1, 2, 0, p('y'))];
+  const pairs = a.map((e, i) => ({ from: ref(e), to: ref(b[i]) }));
+  const { marks, unchosen } = withoutUnchosen(changeMarks(diff({ moved: [{ ...pairs[1], distance: 0.5, rotation_deg: 0 }], replaced: pairs }), a, b, scene));
+  assert.equal(unchosen, 2);
+  assert.deepEqual(marks.map((m) => [m.toId, m.kind, m.product?.to ?? null]).sort(), [['m2', 'moved', null], ['s2', 'replaced', 'y']]);
 });

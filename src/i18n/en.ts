@@ -1563,6 +1563,7 @@ export const en = {
     after: 'After',
     oldPlace: 'Dashed: old place. The arrow shows where it went.',
     along: 'With {items}',
+    unchosen: { one: '{n} item has no product chosen yet.', other: '{n} items have no product chosen yet.' },
     vs: '{to} compared with {from}',
     from: 'From',
     to: 'To',

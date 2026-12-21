@@ -124,6 +124,18 @@ export function changeMarks(diff: VersionComparison, a: DesignElement[], b: Desi
   return out.map((m, i) => ({ ...m, n: i + 1 }));
 }
 
+/**
+ * After a new layout is approved, Products starts again with nothing picked: every item "lost" its product. That is work
+ * still to do, not a change to the design, so those marks go and the caller says how many items it is.
+ */
+export function withoutUnchosen(marks: ChangeMark[]): { marks: ChangeMark[]; unchosen: number } {
+  const open = (m: ChangeMark) => !!m.product && !m.product.to;
+  return {
+    marks: marks.filter((m) => !(m.kind === 'replaced' && open(m) && !m.size)).map((m) => (open(m) ? { ...m, product: null } : m)),
+    unchosen: marks.filter(open).length,
+  };
+}
+
 /** Changes that read the same (four chairs given one product, in one room): one number and one line in the list. */
 export interface ChangeGroup {
   n: number;

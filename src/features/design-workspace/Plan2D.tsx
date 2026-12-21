@@ -68,6 +68,9 @@ export interface PlanMark { n: number; color: string; at: { x: number; y: number
 /** One room's designer chip; label = the room's label point (DXF metres), fill = avatarFill of the designer. */
 export interface RoomChip { key: string; label: Pt; initials: string; short: string; fill: string; name: string }
 
+/** Screen pixels of one Compare mark unit: a badge is 1.25 of it in radius. */
+const MARK_PX = 7;
+
 const PAPER = '#ffffff';
 const INK = '#2b3445';
 /** Slabs outside the walls (balconies): a light floor tone, so they read as floor and not as the stage. */
@@ -150,7 +153,7 @@ function markBadge(m: PlanMark, unit: number, at: { x: number; y: number }, i: n
       <circle cx={x} cy={y} r={r} fill={m.color} stroke="#fff" strokeWidth={unit * 0.25} />
       <text x={x} y={y} fontSize={r * 1.15} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700}>{m.n}</text>
       {m.label && (
-        <text x={x + r * 1.4} y={y - r * 0.9} fontSize={unit * 1.35} fill={m.color} fontWeight={700} stroke="#fff" strokeWidth={unit * 0.45} paintOrder="stroke">{m.label}</text>
+        <text x={x + r * 1.4} y={y - r * 0.9} fontSize={unit * 1.7} fill={m.color} fontWeight={700} stroke="#fff" strokeWidth={unit * 0.45} paintOrder="stroke">{m.label}</text>
       )}
     </g>
   );
@@ -172,19 +175,19 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
     const pts = building.length ? building : elements.map((e) => [e.position.x, e.position.y] as Pt);
     return frame(pts, fitInsets ? 0 : 0.6);
   }, [s, elements, fitInsets]);
-  /** The drawing's size on screen, for fitting inside the insets. */
-  const hasInsets = !!fitInsets;
+  /** The drawing's size on screen, for fitting inside the insets and for the size of Compare marks. */
+  const needsSize = !!fitInsets || !!marks;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   useEffect(() => {
     const svg = svgRef.current;
-    if (!svg || !hasInsets) return;
+    if (!svg || !needsSize) return;
     const ro = new ResizeObserver(([e]) => {
       const { width: w, height: h } = e.contentRect;
       setSize((o) => (o && Math.abs(o.w - w) < 1 && Math.abs(o.h - h) < 1 ? o : { w, h }));
     });
     ro.observe(svg);
     return () => ro.disconnect();
-  }, [hasInsets]);
+  }, [needsSize]);
   // a new fit follows the insets by itself while the view is "fit" (null); a view the user panned or zoomed stays put
   const fit = useMemo(() => (fitInsets && size ? fitInsideInsets(content, size, fitInsets) : content), [content, size, fitInsets]);
   const slabs = useMemo(() => floorSlabs(s), [s]);
@@ -275,8 +278,8 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
 
   const shown = elements.filter((e) => layers[LAYER_OF[e.element_type]]);
   const unit = vb.w / 100;
-  /** Compare marks stay readable when zoomed in on one item: never under 9 cm a unit. */
-  const markUnit = Math.max(unit, 0.09);
+  /** Compare marks keep one size on screen (a number is about 18 px across), so they do not cover the furniture; zoomed in they grow a little. */
+  const markUnit = Math.max(size ? MARK_PX / Math.min(size.w / vb.w, size.h / vb.h) : unit * 0.6, 0.05);
   const badgeAt = marks ? spreadBadges(marks.map((m) => m.at), markUnit * 2.7) : [];
   const maskFill = s.walls.length ? PAPER : STAGE_BG;
 
