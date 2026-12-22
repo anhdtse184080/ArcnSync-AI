@@ -1766,6 +1766,10 @@ export const en = {
     requestChangesHint: 'The design goes back to product selection. Lead changes the products, you approve them again, and you get a new quotation.',
     // vi: Còn {n} lượt yêu cầu thay đổi
     changeRequestsLeft: { one: '{n} change request left', other: '{n} change requests left' },
+    // vi: Còn {n}/{limit} lượt yêu cầu thay đổi trong vòng này.
+    // vi: Bạn còn {n}/{limit} lượt yêu cầu thay đổi trong vòng này; gửi sẽ dùng 1 lượt.
+    requestUsesOne: { one: 'You have {n} of {limit} change request left in this round. Sending uses it.', other: 'You have {n} of {limit} change requests left in this round. Sending uses 1.' },
+    changeRequestsLeftOf: { one: '{n} of {limit} change request left in this round.', other: '{n} of {limit} change requests left in this round.' },
     // vi: Đã hết lượt yêu cầu thay đổi. Hãy liên hệ nhân viên phụ trách.
     noChangeRequestsLeft: 'No change requests left. Contact your staff.',
     downloadCsv: 'Download CSV',
@@ -1806,6 +1810,15 @@ export const en = {
     reason: 'What should change?',
     reasonPlaceholder: 'e.g. The total is over our budget; we prefer a cheaper sofa.',
     includeOptions: { one: 'Add the {n} product I tried', other: 'Add the {n} products I tried' },
+    // vi: Món cần đổi (ghim cho Lead)
+    pinItemsTitle: 'Items to change',
+    pinItemsHint: 'The items you tried other products for. Each ticked one is pinned on the drawing for the Lead, with that product and your note.',
+    // vi: Chưa chọn món nào. Bấm "Try options" ở món muốn đổi để chọn mẫu khác, món đó sẽ được ghim cho Lead.
+    pinItemsNone: 'No items picked yet. Use "Try options" on an item to pick another product; it is then pinned for the Lead.',
+    pinnedCount: { one: '{n} item pinned', other: '{n} items pinned' },
+    swapTo: 'Swap to {name} ({price})',
+    itemNotePlaceholder: 'What should change? (optional)',
+    itemNoteLabel: 'Note for {name}',
     triedHeader: 'Products I tried:',
     changeLine: '{from} → {to} ({price})',
     history: 'Revisions',

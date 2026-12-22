@@ -72,6 +72,17 @@ export interface Quotation extends QuotationSummary {
   items: QuotationItem[];
 }
 
+/** An item the homeowner wants changed: pinned on the drawing for the Lead. */
+export interface QuotationChangeItem {
+  quotationItemId: string;
+  /** The product tried on the quotation page; same category, on sale. */
+  proposedProductId?: string;
+  note?: string;
+}
+
+/** Most the backend accepts for one item's note. */
+export const ITEM_NOTE_MAX = 500;
+
 /** One alternative product of a design item (GET /design-elements/:id/product-options). */
 export interface ProductOption {
   id: string;
@@ -105,8 +116,12 @@ export const quotationApi = {
   extend: (id: string, validUntil: string) => apiRequest<Quotation>(`/quotations/${id}/extension`, json('POST', { validUntil })),
   send: (id: string) => apiRequest<Quotation>(`/quotations/${id}/sending`, json('POST')),
   accept: (id: string) => apiRequest<Quotation>(`/quotations/${id}/acceptance`, json('POST')),
-  /** SENT → CHANGES_REQUESTED; the approved 3D version reopens and the project goes back to PRODUCT_SELECTION. */
-  requestChanges: (id: string, reason: string) => apiRequest<Quotation>(`/quotations/${id}/revision-requests`, json('POST', { reason })),
+  /**
+   * SENT → CHANGES_REQUESTED; the approved 3D version reopens and the project goes back to PRODUCT_SELECTION. Each of
+   * `items` becomes an open comment of the homeowner pinned to that item (with the proposed product) for the Lead.
+   */
+  requestChanges: (id: string, reason: string, items: QuotationChangeItem[] = []) =>
+    apiRequest<Quotation>(`/quotations/${id}/revision-requests`, json('POST', items.length ? { reason, items } : { reason })),
   /** BOM generated on download. */
   download: (q: Pick<Quotation, 'id' | 'revisionNo'>, projectCode: string, format: QuotationFileFormat) =>
     downloadFile(`/quotations/${q.id}/file?format=${format}`, `quotation-${projectCode}-r${q.revisionNo}.${format}`, { preferFallbackName: true }),

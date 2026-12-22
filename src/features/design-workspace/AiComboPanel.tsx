@@ -339,12 +339,13 @@ function CandidateCard({ c, best, applied, autoReason, open, onToggle, previewin
           </li>
         ))}
       </ul>
-      <div className="mt-3 flex gap-2">
-        <Button size="sm" className="flex-1" variant={previewing ? 'primary' : 'secondary'} disabled={!canPreview} onClick={onPreview}>
+      {/* wrap: in a narrow panel the second button takes its own line instead of sticking out */}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button size="sm" className="flex-1 basis-28" variant={previewing ? 'primary' : 'secondary'} disabled={!canPreview} onClick={onPreview}>
           {previewing ? t('aiCombo.cancelPreview') : t('aiCombo.preview')}
         </Button>
         {canApply && (
-          <Button size="sm" className="flex-1" variant={applied ? 'secondary' : 'primary'} loading={busy} disabled={disabled} onClick={onAccept}>
+          <Button size="sm" className="flex-1 basis-28" variant={applied ? 'secondary' : 'primary'} loading={busy} disabled={disabled} onClick={onAccept}>
             {anyApplied && !applied ? t('aiCombo.reapply') : t('aiCombo.apply')}
           </Button>
         )}

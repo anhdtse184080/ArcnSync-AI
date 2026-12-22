@@ -145,8 +145,6 @@ export function QuotationPage() {
   const overLimit = shownTotal - Number(q.budget.limit);
   // anyone may try options while the latest quotation waits for the homeowner; older revisions are read-only
   const canTry = open;
-  const triedLines = q.items.filter((i) => picked[i.id]).map((i) =>
-    t('quotation.changeLine', { from: i.productName, to: picked[i.id].name, price: formatMoney(picked[i.id].price) }));
   const groupTotal = Number(q.totalAmount) || 1;
   const groups = byGroup.map(([g]) => g);
   const collapsed = collapsedBy[q.id] ?? readCollapsed(q.id) ?? (defaultCollapsed(q.items.length) ? groups : []);
@@ -159,6 +157,12 @@ export function QuotationPage() {
 
   /** Change requests left on this project's quotations (null: the backend sent no counts). */
   const changesLeft = changeRequestsLeft(q);
+  // shown in the "asked for changes" banner: how many more times the homeowner may ask in this 3D round
+  const changesLeftNote = changesLeft === null ? null : (
+    <span className="mt-1 block font-semibold">
+      {changesLeft === 0 ? t('quotation.noChangeRequestsLeft') : t('quotation.changeRequestsLeftOf', { n: changesLeft, limit: q.changeRequestLimit ?? changesLeft })}
+    </span>
+  );
   // exactly one primary action per state
   const primary = draft ? <Button variant="primary" onClick={() => setDialog({ kind: 'send' })}>{t('quotation.send')}</Button>
     : canExtend ? <Button variant="primary" onClick={() => setDialog({ kind: 'extend' })}>{t('quotation.extend')}</Button>
@@ -204,7 +208,7 @@ export function QuotationPage() {
     : q.status === 'ACCEPTED' ? <Banner>{t('quotation.acceptedBanner')} <Link to={back.to} className="font-semibold underline">{t('quotation.openHandover')}</Link></Banner>
     // the homeowner went back to the layout: same text for every role, no workspace link (products are chosen again first)
     : cancelledByReopen(q) ? <Banner tone="amber">{t('quotation.cancelledByReopen')}</Banner>
-    : q.status === 'CHANGES_REQUESTED' ? <Banner tone="amber">{homeowner ? t('quotation.changesRequestedHomeowner') : <>{t('quotation.changesRequestedTeam')} {workspaceLink}</>}</Banner>
+    : q.status === 'CHANGES_REQUESTED' ? <Banner tone="amber">{homeowner ? t('quotation.changesRequestedHomeowner') : <>{t('quotation.changesRequestedTeam')} {workspaceLink}</>}{changesLeftNote}</Banner>
     : q.status === 'SENT' && !homeowner ? <Banner tone="amber">{t('quotation.sentBanner')}</Banner>
     : q.status === 'DRAFT' ? <Banner tone="amber">{t('quotation.draftBanner')}</Banner>
     : null;
@@ -397,8 +401,8 @@ export function QuotationPage() {
           onConfirm={() => act(() => quotationApi.accept(q.id))} />
       )}
       {dialog?.kind === 'requestChanges' && (
-        <RequestChangesDialog triedLines={triedLines} onClose={() => setDialog(null)}
-          onSubmit={(reason) => act(() => quotationApi.requestChanges(q.id, reason))} />
+        <RequestChangesDialog items={q.items} picked={picked} left={changesLeft} limit={q.changeRequestLimit ?? null} onClose={() => setDialog(null)}
+          onSubmit={(reason, changes) => act(() => quotationApi.requestChanges(q.id, reason, changes))} />
       )}
       {dialog?.kind === 'options' && (
         <OptionsDialog item={dialog.item} elementId={dialog.elementId} picked={picked[dialog.item.id]} onClose={() => setDialog(null)}
