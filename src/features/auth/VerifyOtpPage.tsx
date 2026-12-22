@@ -6,7 +6,8 @@ import { ApiError, resendOtp, verifyEmail } from '@/services/authService';
 import { toast } from '@/components/ui';
 
 const PENDING_EMAIL_KEY = 'archsync-pending-verify-email';
-const RESEND_COOLDOWN_SECONDS = 20;
+// Khớp OTP_RESEND_COOLDOWN_SECONDS của backend (mặc định 60 s). Đặt ngắn hơn thì bấm sớm sẽ bị 429 (BUG-07).
+const RESEND_COOLDOWN_SECONDS = 60;
 
 export const VerifyOtpPage: React.FC = () => {
   const location = useLocation();
@@ -35,7 +36,7 @@ export const VerifyOtpPage: React.FC = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  // Đếm ngược "Resend OTP": bắt đầu 20s ngay khi vào trang, reset lại mỗi lần gửi lại thành công.
+  // Đếm ngược "Resend OTP": bắt đầu 60s ngay khi vào trang, reset lại mỗi lần gửi lại thành công.
   const [resendCountdown, setResendCountdown] = useState(RESEND_COOLDOWN_SECONDS);
   const [resending, setResending] = useState(false);
 
@@ -61,6 +62,13 @@ export const VerifyOtpPage: React.FC = () => {
       toast.success('A new OTP code has been sent to your email.');
       setResendCountdown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
+      const retry = err instanceof ApiError ? Number(err.details.retryAfterSeconds) : NaN;
+      if (err instanceof ApiError && (err.code === 'OTP_RESEND_TOO_SOON' || err.status === 429)) {
+        // Backend vẫn đang trong thời gian chờ: đếm tiếp theo số giây backend báo thay vì hiện lỗi chung chung.
+        setResendCountdown(Number.isFinite(retry) && retry > 0 ? Math.ceil(retry) : RESEND_COOLDOWN_SECONDS);
+        toast.warning('Please wait a little before requesting another code.');
+        return;
+      }
       toast.error(err instanceof ApiError ? err.message : 'Could not resend the OTP code. Please try again.');
     } finally {
       setResending(false);

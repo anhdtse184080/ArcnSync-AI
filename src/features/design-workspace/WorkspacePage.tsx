@@ -12,7 +12,7 @@ import type { RoomAssignmentItem } from '@/features/projects/projectApi';
 import { movedDraftsMessages } from '@/features/projects/movedDrafts';
 import { useProjectConcepts } from '@/features/concepts/useProjectConcepts';
 import { designApi } from './designApi';
-import { approveBlockers, awaitingNotice, isSystemNote, reopenNotes, defaultPanelTab, hideHint, hintStorageKey, isHintHidden, elementCategory, leftTabsFor, ribbonGroupsFor, dropPatch, firstOwnRoom, nextUnchosen, selectionProgress, stepHint, can, CLEAR_CANVAS, discardErrorText, draftAddressedNotes, revisionMode, commentPlaceholder, commentThreads, compareCandidates, newUploadRow, pickCompareTarget, resolveProjectRole, isOffTeam, ignoredByRoom, uploadFloors, uploadRowErrors, elementName, formatTime, latestVersion, targetInVersion, versionLabel, versionNames, isNotChosenItem, isQuietOptionsError, isUnknownItem, markDiscontinued, unavailableProducts, pinPoint, pinsToShow, isAutoApproved, paymentState, payUrl, reviewDue, sameCategoryIds, stageMilestone } from './logic';
+import { approveBlockers, awaitingNotice, isDiscontinuedItem, isSystemNote, reopenNotes, defaultPanelTab, hideHint, hintStorageKey, isHintHidden, elementCategory, leftTabsFor, ribbonGroupsFor, dropPatch, firstOwnRoom, nextUnchosen, selectionProgress, stepHint, can, CLEAR_CANVAS, discardErrorText, draftAddressedNotes, revisionMode, commentPlaceholder, commentThreads, compareCandidates, newUploadRow, pickCompareTarget, resolveProjectRole, isOffTeam, ignoredByRoom, uploadFloors, uploadRowErrors, elementName, formatTime, latestVersion, targetInVersion, versionLabel, versionNames, isNotChosenItem, isQuietOptionsError, isUnknownItem, markDiscontinued, unavailableProducts, pinPoint, pinsToShow, isAutoApproved, paymentState, payUrl, reviewDue, sameCategoryIds, stageMilestone } from './logic';
 import type { Action, CanvasUi, CommentThread, LeftTab, PanelTab, UploadRow } from './logic';
 import { NotOnTeam } from '@/features/projects/NotOnTeam';
 import { CommentPanel, ProposalChip } from './CommentPanel';
@@ -27,7 +27,8 @@ import type { RenderQuality } from './renderQuality';
 import { lookOf } from './styleLook';
 import type { NavMode, Scene3DHandle } from './Scene3D';
 import { ItemPanel } from './ItemPanel';
-import { CatalogDrawer } from './CatalogDrawer';
+import { CatalogDrawer, toProduct } from './CatalogDrawer';
+import { catalogService } from '@/services/catalogService';
 import { RoomPanel } from './RoomPanel';
 import { WorkspaceRibbon } from './WorkspaceRibbon';
 import type { ExportAction } from './WorkspaceRibbon';
@@ -36,6 +37,7 @@ import { LeftRail, LibraryPanel } from './LeftRail';
 import { InspectorPanel, RoomList } from './InspectorPanel';
 import type { InspectorMode } from './InspectorPanel';
 import { SelectionProgress, StatusBar } from './StatusBar';
+import { autoPick } from './autoPick';
 import { WorkspaceBar } from './WorkspaceBar';
 import { CommentHint, QuickComment } from './QuickComment';
 import { ProjectInfoDrawer } from './ProjectInfoDrawer';
@@ -342,6 +344,8 @@ export function WorkspacePage() {
   // lights can be hidden on their own (2D and 3D), e.g. to read a plan with many downlights; view only, nothing saved
   const [showLights, setShowLights] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [filling, setFilling] = useState(false);
+  const shownVersion = useRef<string | undefined>(undefined);
   // Selection, comment popover, 3D hint and comment mode: all tied to one version and one floor.
   const [canvas, setCanvas] = useState<CanvasUi>(CLEAR_CANVAS);
   const { selEl, selComment, quick, hint, commentMode } = canvas;
@@ -598,6 +602,7 @@ export function WorkspacePage() {
   }, [projectId, versionId, viewer.role, viewer.id, setAssignments, setDrafts, setLatestDrafts, resetForVersion]);
   const loadRef = useRef(load);
   useEffect(() => { loadRef.current = load; }, [load]);
+  useEffect(() => { shownVersion.current = version?.id; }, [version?.id]);
   useEffect(() => { Promise.resolve().then(load); }, [load]);
 
   const compareOptions = useMemo(() => (version ? compareCandidates(versions, version, floorId) : []), [versions, version, floorId]);
@@ -1507,6 +1512,59 @@ export function WorkspacePage() {
     clickElement(n);
     setCatalogOpen(true);
   };
+  /** One click: products for every item of the viewer's that has none, into the unsaved changes. */
+  const fillRest = async () => {
+    if (!version || filling || holdQuick()) return;
+    const open = pickOrder.filter((e) => e.category && canPick(e) && (!e.product || isDiscontinuedItem(e)));
+    if (!open.length) return;
+    setFilling(true);
+    try {
+      const style = project.preferredStyle ?? null;
+      const load = async (categoryId: string) => {
+        const params = { categoryId, status: 'ACTIVE' as const, limit: 100 };
+        const r = await (style ? catalogService.listProducts({ ...params, preferStyleId: style.id }).catch(() => catalogService.listProducts(params)) : catalogService.listProducts(params));
+        return [categoryId, r.items.map((p) => ({ product: toProduct(p), inStyle: !!style && !!p.styles?.some((s) => s.id === style.id), inStock: p.stockStatus !== 'OUT_OF_STOCK' }))] as const;
+      };
+      // the last version that had products: a new layout starts Products with none
+      const lastPicked = async () => {
+        const older = versions.filter((v) => v.version_type === 'RENDER_3D' && v.version_no < version.version_no).sort((a, b) => b.version_no - a.version_no).slice(0, 4);
+        for (const o of older) { const v = await designApi.getVersion(o.id); if (v.elements.some((e) => e.product)) return v; }
+        return null;
+      };
+      const [catalog, before] = await Promise.all([Promise.all([...new Set(open.map((e) => e.category!.id))].map(load)), lastPicked()]);
+      // another version was opened while this loaded
+      if (shownVersion.current !== version.id) return;
+      const placed = (v: DesignVersion, els: readonly DesignElement[]) => els.map((element) => ({ element, level: v.floors.find((f) => f.id === element.floor_id)?.level ?? 0 }));
+      const { picks, none } = autoPick(placed(version, open), before ? placed(before, before.elements) : [], new Map(catalog));
+      if (picks.size) {
+        const was = draft;
+        setDraft((d) => {
+          const next = { ...d };
+          for (const [id, { product }] of picks) next[id] = { ...d[id], product, choice: 'CHOSEN' };
+          return next;
+        });
+        for (const id of picks.keys()) forgetAiSource(id);
+        setPulse((n) => n + 1);
+        toast.success([t('ws.filled', { n: picks.size }), ...(none.length ? [t('ws.fillLeft', { n: none.length })] : [])].join(' '), {
+          duration: 12_000,
+          action: {
+            label: t('ws.fillUndo'),
+            // only the picks still as this button made them
+            onClick: () => setDraft((d) => {
+              const next = { ...d };
+              for (const [id, { product }] of picks) {
+                if (d[id]?.product?.id !== product.id) continue;
+                const { product: _p, choice: _c, ...rest } = d[id];
+                const back = { ...rest, ...(was[id]?.product ? { product: was[id].product, choice: was[id].choice } : {}) };
+                if (Object.keys(back).length) next[id] = back; else delete next[id];
+              }
+              return next;
+            }),
+          },
+        });
+      } else toast.error(t('ws.fillLeft', { n: none.length }));
+    } catch (e) { toast.error(errorText(e)); } finally { setFilling(false); }
+  };
   /** Undo one item: its unsaved change goes, the rest of the draft stays (Lead and Member alike). */
   const revertItem = (id: string) => {
     setDraft((d) => dropPatch(d, id));
@@ -1796,7 +1854,7 @@ export function WorkspacePage() {
                     allFloors={houseOn} cutAbove={houseOn ? cutAbove : null}
                     onExportError={() => setDialog({ kind: 'notice', title: t('workspace.errorTitle'), body: t('scene.glbFailed') })} />
                 ) : (
-                  <Plan2D ref={planRef} floor={floor} elements={floorEls} layers={layers} selectedId={selEl} onSelect={clickElement} pins={pins}
+                  <Plan2D ref={planRef} floor={floor} elements={floorEls} layers={layers} selectedId={selEl} nameOf={(e) => elementName(e, viewer.role)} onSelect={clickElement} pins={pins}
                     onPinClick={(id) => { patchCanvas({ selComment: id }); showComments(); }} focus={focus}
                     room={room?.boundary} dimmed={dimmed} highlight={{ ...previewHighlight(work.previewDraft), ...layoutView.highlight, ...aiHighlight }} ghosts={layoutView.ghosts} fitInsets={fitInsets} view={view2d} onViewChange={setView2d}
                     onEmptyClick={commenting ? clickSpot : undefined} roomChips={roomChips} highlightRooms={highlightRooms} />
@@ -1921,7 +1979,7 @@ export function WorkspacePage() {
       {/* only with something to track or save: never for the homeowner */}
       {version && (showProgress || memberShown || reviewing || leadEditing) && (
         <StatusBar
-          progress={showProgress && <SelectionProgress done={progress.done} total={progress.total} onNext={goNextUnchosen} />}
+          progress={showProgress && <SelectionProgress done={progress.done} total={progress.total} onNext={goNextUnchosen} onFill={fillRest} filling={filling} />}
           drafts={(memberShown || reviewing || leadEditing) && <>
             {memberShown && <MemberDraftBar rows={work.memberRows} busy={busy} onSave={saveMemberDraft} onReady={markMemberReady} swaps={memberDrafting}
               canDiscard={(r) => allow('discardRoomDraft', r.roomId).ok} onDiscard={(r) => discardDraft(r.roomId, r.roomName, viewer.id, viewer.name)}

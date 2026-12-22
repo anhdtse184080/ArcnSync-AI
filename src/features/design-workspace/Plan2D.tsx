@@ -25,6 +25,8 @@ interface Props {
   elements: DesignElement[];
   layers: Layers;
   selectedId?: string | null;
+  /** What an item is called for this viewer ("Armchair", or the product): shown on hover and as a tag over the selected item. */
+  nameOf?: (e: DesignElement) => string;
   /** at = pointer position in the viewport, for anchoring a popover where the user clicked. */
   onSelect?: (e: DesignElement | null, at?: ClickPoint) => void;
   pins?: Pin[];
@@ -73,6 +75,8 @@ const MARK_PX = 7;
 
 const PAPER = '#ffffff';
 const INK = '#2b3445';
+/** Screen pixels per pin unit: a pin's radius is 1.6 units, about 12 px. */
+const PIN_PX = 7.5;
 /** Slabs outside the walls (balconies): a light floor tone, so they read as floor and not as the stage. */
 const SLAB_FILL = '#efe9dd';
 /** Sunken floor (a step inside the front door): darker than the paper, with how far down it is in mm. */
@@ -162,7 +166,7 @@ function markBadge(m: PlanMark, unit: number, at: { x: number; y: number }, i: n
 /** Seats and beds: the side the back (headboard) is on, drawn heavier, so the plan shows which way they face. */
 const HAS_BACK = /CHAIR|SOFA|BED|BENCH/;
 
-export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [], onPinClick, onEmptyClick, highlight, focus, room, dimmed, ghosts, marks, view: viewProp, onViewChange, interactive = true, fitInsets, roomChips, highlightRooms, ref }: Props) {
+export function Plan2D({ floor, elements, layers, selectedId, nameOf, onSelect, pins = [], onPinClick, onEmptyClick, highlight, focus, room, dimmed, ghosts, marks, view: viewProp, onViewChange, interactive = true, fitInsets, roomChips, highlightRooms, ref }: Props) {
   const s = floor.scene_json;
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
@@ -280,6 +284,8 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
   const unit = vb.w / 100;
   /** Compare marks keep one size on screen (a number is about 18 px across), so they do not cover the furniture; zoomed in they grow a little. */
   const markUnit = Math.max(size ? MARK_PX / Math.min(size.w / vb.w, size.h / vb.h) : unit * 0.6, 0.05);
+  /** Comment pins and the item tag: one size on screen for every viewer and zoom (a pin is about 24 px across), not a share of the view. */
+  const pinUnit = size ? PIN_PX / Math.min(size.w / vb.w, size.h / vb.h) : unit;
   const badgeAt = marks ? spreadBadges(marks.map((m) => m.at), markUnit * 2.7) : [];
   const maskFill = s.walls.length ? PAPER : STAGE_BG;
 
@@ -294,15 +300,15 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
   const pin = (p: Pin) => (
     p.num === null ? (
       <g key={p.id} transform={`translate(${p.x} ${-p.y})`} className="pointer-events-none">
-        <circle r={unit * 1.6} fill={PRI} fillOpacity={0.15} stroke={PRI} strokeWidth={unit * 0.25} strokeDasharray={`${unit * 0.6} ${unit * 0.4}`} />
-        <circle r={unit * 0.45} fill={PRI} />
+        <circle r={pinUnit * 1.6} fill={PRI} fillOpacity={0.15} stroke={PRI} strokeWidth={pinUnit * 0.25} strokeDasharray={`${pinUnit * 0.6} ${pinUnit * 0.4}`} />
+        <circle r={pinUnit * 0.45} fill={PRI} />
       </g>
     ) : (
       <g key={p.id} transform={`translate(${p.x} ${-p.y})`} className="cursor-pointer"
         onClick={(ev) => { ev.stopPropagation(); onPinClick?.(p.id); }}>
-        {p.active && <circle r={unit * 2.6} fill="none" stroke={PRI} strokeWidth={unit * 0.35} opacity={0.5} />}
-        <circle r={unit * (p.active ? 2 : 1.6)} fill={p.resolved ? '#16a34a' : p.active ? PRI : '#e11d48'} stroke="#fff" strokeWidth={unit * 0.3} />
-        <text fontSize={unit * (p.active ? 2.2 : 1.8)} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700}>{p.num}</text>
+        {p.active && <circle r={pinUnit * 2.6} fill="none" stroke={PRI} strokeWidth={pinUnit * 0.35} opacity={0.5} />}
+        <circle r={pinUnit * (p.active ? 2 : 1.6)} fill={p.resolved ? '#16a34a' : p.active ? PRI : '#e11d48'} stroke="#fff" strokeWidth={pinUnit * 0.3} />
+        <text fontSize={pinUnit * (p.active ? 2.2 : 1.8)} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700}>{p.num}</text>
       </g>
     )
   );
@@ -320,6 +326,7 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
       <g key={e.id} transform={`translate(${e.position.x} ${-e.position.y}) rotate(${-e.position.rotation_deg})`}
         className="cursor-pointer" opacity={off ? 0.45 : 1}
         onClick={(ev) => { ev.stopPropagation(); if (!wasDrag()) onSelect?.(e, { clientX: ev.clientX, clientY: ev.clientY }); }}>
+        {nameOf && <title>{nameOf(e)}</title>}
         {e.element_type === 'LIGHTING' ? (
           <>
             <circle r={Math.max(w, 0.18) / 2} {...common} />
@@ -417,15 +424,33 @@ export function Plan2D({ floor, elements, layers, selectedId, onSelect, pins = [
             </g>
           );
         })}
-        {interactive && clusterPins(pins, unit * 3).map((g) => (g.pins.length === 1 ? pin(g.pins[0]) : (
+        {interactive && clusterPins(pins, pinUnit * 3).map((g) => (g.pins.length === 1 ? pin(g.pins[0]) : (
           // dark dot, so a count is not read as a pin number
           <g key={g.pins[0].id} transform={`translate(${g.x} ${-g.y})`} className="cursor-pointer" data-pin-cluster={g.pins.length}
             onClick={(ev) => { ev.stopPropagation(); openCluster(g); }}>
             <title>{t('ws.pinCluster', { n: g.pins.length })}</title>
-            <circle r={unit * 1.9} fill={INK} stroke="#fff" strokeWidth={unit * 0.3} />
-            <text fontSize={unit * 1.9} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700}>{g.pins.length}</text>
+            <circle r={pinUnit * 1.9} fill={INK} stroke="#fff" strokeWidth={pinUnit * 0.3} />
+            <text fontSize={pinUnit * 1.9} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700}>{g.pins.length}</text>
           </g>
         )))}
+        {interactive && nameOf && (() => {
+          const e = shown.find((x) => x.id === selectedId);
+          if (!e) return null;
+          // above the item whatever its rotation: half its diagonal, then a small gap; same size on screen at any zoom
+          const full = nameOf(e), label = full.length > 42 ? `${full.slice(0, 41)}…` : full;
+          const font = pinUnit * 1.45, h = font * 1.7, w = label.length * font * 0.56 + font * 1.4;
+          const reach = Math.hypot(e.width_mm, e.depth_mm) / 2000;
+          // kept inside the drawing: an item at the edge gets its tag shifted in, under it when there is no room above
+          const cx = Math.min(Math.max(e.position.x, vb.x + w / 2), vb.x + vb.w - w / 2);
+          let cy = -e.position.y - reach - pinUnit * 0.8 - h / 2;
+          if (cy - h / 2 < vb.y) cy = -e.position.y + reach + pinUnit * 0.8 + h / 2;
+          return (
+            <g transform={`translate(${cx} ${cy})`} className="pointer-events-none" data-item-tag>
+              <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={h / 2} fill={INK} fillOpacity={0.88} />
+              <text fontSize={font} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={600}>{label}</text>
+            </g>
+          );
+        })()}
       </svg>
     </div>
   );

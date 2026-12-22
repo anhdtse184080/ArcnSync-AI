@@ -13,7 +13,9 @@ import type { Insets } from './view';
 import type { Layers, Plan2DHandle, PlanMark, ViewBox } from './Plan2D';
 import { mergeComparison } from './roomDrafts';
 import type { ChangeLine } from './roomDrafts';
-import type { DesignElement, DesignVersion, Pt, Role, VersionComparison } from './types';
+import type { DesignElement, DesignVersion, Product, Pt, Role, VersionComparison } from './types';
+import { Thumb } from './ItemPanel';
+import { formatVnd } from './logic';
 import type { Ref } from 'react';
 
 /** Compare with a result that is not a version yet: the items after merging, on the right. */
@@ -52,7 +54,9 @@ interface Props {
 }
 
 /** along: names of the items that moved with it. */
-type ListedGroup = ChangeGroup & { along: string };
+type ProductSide = Pick<Product, 'name' | 'unit_price' | 'thumbnail_url'> | null;
+/** swap: a product swap's old and new product, shown as two pictures in the list (names alone said little). */
+type ListedGroup = ChangeGroup & { along: string; swap?: { from: ProductSide; to: ProductSide } };
 
 /** What Compare needs of the 3D view. */
 export interface CompareScene { focusItem(boxes: ItemBox[], room?: Pt): void }
@@ -108,6 +112,9 @@ const markDetail = (m: ChangeMark, homeowner: boolean) => {
  * its two plans side by side. Changes that read the same, and items moved as a set, share one number and one arrow. The
  * drawing shows numbers only; the picked one gets its outline and its words, the rest is in the list.
  */
+/** More product swaps than this: their numbers leave the drawing (the list keeps them). */
+const MAX_SWAP_BADGES = 8;
+
 export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers, view, onViewChange, planRef, topInset = 12, fitInsets, scene3d, mode = '2d' }: Props) {
   const homeowner = role === 'homeowner';
   const sceneRef = useRef<CompareScene | null>(null);
@@ -185,7 +192,10 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
     const { marks: all, unchosen: open } = merging ? { marks: every, unchosen: 0 } : withoutUnchosen(every);
     const list = groupMarks(all, nameOf, (m) => markDetail(m, homeowner), movedSets(all, a, b)).map((g) => {
       const names = g.members.map(nameOf);
-      return { ...g, along: [...new Set(names)].map((n) => { const k = names.filter((x) => x === n).length; return k > 1 ? `${k} × ${n}` : n; }).join(', ') };
+      const m0 = g.marks[0];
+      const from = m0?.fromId ? byId.get(m0.fromId)?.product ?? null : null, to = m0?.toId ? byId.get(m0.toId)?.product ?? null : null;
+      const swap = g.kind === 'replaced' && (from || to) ? { from, to } : undefined;
+      return { ...g, swap, along: [...new Set(names)].map((n) => { const k = names.filter((x) => x === n).length; return k > 1 ? `${k} × ${n}` : n; }).join(', ') };
     });
     // the added items have none either
     return { groups: list, unchosen: open && b.filter((e) => !e.product).length };
@@ -201,7 +211,11 @@ export function ComparePanel({ merge, role, names, fromId, toId, floorId, layers
   const activeMark = activeGroup && active ? activeGroup.marks[active.at % activeGroup.marks.length] : null;
   // lamps that are switched off in the drawing keep their line but carry no number, unless picked
   const lampIds = layers.lights ? null : new Set(pair.flatMap((v) => v.elements.filter((e) => e.element_type === 'LIGHTING').map((e) => e.id)));
-  const marks = shown.flatMap((g) => g.marks).filter((m) => m.n === activeGroup?.n || !lampIds?.has(m.toId ?? m.fromId ?? ''));
+  // a product swap moves nothing: past a handful, a number on every item buried the plan (50 after the first pick).
+  // They stay in the list and show one by one when picked there
+  const swaps = shown.flatMap((g) => g.marks).filter((m) => m.kind === 'replaced' || m.kind === 'changed').length;
+  const quietSwap = (m: ChangeMark) => swaps > MAX_SWAP_BADGES && (m.kind === 'replaced' || m.kind === 'changed');
+  const marks = shown.flatMap((g) => g.marks).filter((m) => m.n === activeGroup?.n || (!lampIds?.has(m.toId ?? m.fromId ?? '') && !quietSwap(m)));
   const lampOff = (m: ChangeMark) => !!lampIds?.has(m.toId ?? m.fromId ?? '');
   // the items of a set carry no number and no arrow of their own; picked, their old places show too
   const activeMembers = (activeGroup?.members ?? []).filter((m) => !lampOff(m));
@@ -442,7 +456,7 @@ function ChangeList({ groups, shown, unchosen, diff, active, topInset, wide, pla
                         <span className="mt-px inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-bold tabular-nums text-white" style={{ background: DIFF_COLORS[g.kind] }}>{g.n}</span>
                         <span className="min-w-0 flex-1">
                           <span className="line-clamp-2 font-medium text-ink">{g.name}</span>
-                          <span className="line-clamp-2 text-xs tabular-nums text-ink-2">{g.detail}</span>
+                          {g.swap ? <SwapLine swap={g.swap} /> : <span className="line-clamp-2 text-xs tabular-nums text-ink-2">{g.detail}</span>}
                           {g.along && <span className="line-clamp-2 text-xs text-ink-2">{t('compare.along', { items: g.along })}</span>}
                         </span>
                         {g.marks.length > 1 && <span className="shrink-0 text-xs font-medium tabular-nums text-subtext">×{g.marks.length}</span>}
@@ -461,6 +475,25 @@ function ChangeList({ groups, shown, unchosen, diff, active, topInset, wide, pla
         </>
       )}
     </section>
+  );
+}
+
+/** Old product → new product: picture, name and price of each, so the change reads at a glance. */
+function SwapLine({ swap }: { swap: NonNullable<ListedGroup['swap']> }) {
+  const side = (p: ProductSide, label: string) => (
+    <span className="flex min-w-0 flex-1 flex-col gap-1">
+      <span className="text-[10px] font-semibold uppercase tracking-wide text-subtext">{label}</span>
+      {p ? <Thumb path={p.thumbnail_url} className="h-14 w-14" /> : <span aria-hidden className="h-14 w-14 rounded-lg border border-dashed border-line" />}
+      <span className="line-clamp-2 text-xs leading-snug text-ink-2">{p?.name ?? t('compare.noProduct')}</span>
+      {p && <span className="text-xs font-medium tabular-nums text-ink">{formatVnd(p.unit_price)}</span>}
+    </span>
+  );
+  return (
+    <span className="mt-1.5 flex items-start gap-2">
+      {side(swap.from, t('compare.before'))}
+      <span aria-hidden className="mt-9 shrink-0 text-subtext">→</span>
+      {side(swap.to, t('compare.after'))}
+    </span>
   );
 }
 

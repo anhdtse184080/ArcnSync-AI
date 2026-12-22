@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, WandSparkles } from 'lucide-react';
 import { Button, StatusChip } from '@/components/ui';
 import { t } from '@/i18n';
 
@@ -17,8 +17,8 @@ export function StatusBar({ progress, drafts }: { progress?: ReactNode; drafts?:
   );
 }
 
-/** "Selected x/y", a thin bar that grows as items get a product, and a way to the next one without. */
-export function SelectionProgress({ done, total, onNext }: { done: number; total: number; onNext: () => void }) {
+/** "Selected x/y", a thin bar that grows as items get a product, a way to the next one without, and one button that fills the rest. */
+export function SelectionProgress({ done, total, onNext, onFill, filling }: { done: number; total: number; onNext: () => void; onFill: () => void; filling: boolean }) {
   const label = t('ws.progressChosen', { done, total });
   return (
     <div className="flex items-center gap-2.5">
@@ -29,7 +29,12 @@ export function SelectionProgress({ done, total, onNext }: { done: number; total
         </div>
       </div>
       {done === total ? <StatusChip tone="green" label={t('ws.allChosen')} size="sm" /> : (
-        <Button size="sm" variant="ghost" onClick={onNext}>{t('ws.nextUnchosen')}<ArrowRight aria-hidden className="h-4 w-4" /></Button>
+        <>
+          <Button size="sm" onClick={onFill} loading={filling} title={t('ws.fillHint')}>
+            {!filling && <WandSparkles aria-hidden className="h-4 w-4" />}{t('ws.fillRest', { n: total - done })}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onNext} disabled={filling}>{t('ws.nextUnchosen')}<ArrowRight aria-hidden className="h-4 w-4" /></Button>
+        </>
       )}
     </div>
   );

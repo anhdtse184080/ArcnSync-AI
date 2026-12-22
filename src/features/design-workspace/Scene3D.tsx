@@ -195,6 +195,16 @@ const RAIL_METAL = '#3a3d42';
 /** Raised a little over the usual floor, which may run under a balcony too: no flicker where they overlap. */
 const SLAB_LIFT = 0.003;
 
+/** A cached model's material with every texture it holds: GPU copy and decoded image. */
+function disposeMaterial(m: THREE.Material) {
+  for (const v of Object.values(m)) {
+    if (!(v instanceof THREE.Texture)) continue;
+    const img = v.image as { close?: () => void } | null;
+    v.dispose();
+    if (img && typeof img.close === 'function') img.close();
+  }
+  m.dispose();
+}
 function disposeOwn(root: THREE.Object3D) {
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
@@ -359,6 +369,36 @@ type Lamp = THREE.SpotLight;
  * albedo capped below white; only glass-like surfaces (see-through and light) stay transparent.
  */
 const MAX_ALBEDO = 0.82;
+/** Pale glossy surfaces (polished stone, white lacquer) are capped lower: they sit right under pendants. */
+const GLOSSY_ALBEDO = 0.55;
+/** Darkest a non-metal surface may look: black lacquer, charcoal fabric or dark walnut still show their shape at night. */
+const MIN_ALBEDO = 0.03;
+
+const texMean = new WeakMap<object, number>();
+/** Brightest channel of a colour texture's average, linear (0..1); 1 when the image cannot be read. Read once per image. */
+function textureBrightness(map: THREE.Texture | null): number {
+  const img = map?.image as CanvasImageSource | undefined;
+  if (!img || typeof document === 'undefined') return 1;
+  const known = texMean.get(img as object);
+  if (known !== undefined) return known;
+  let v = 1;
+  try {
+    const c = document.createElement('canvas');
+    c.width = c.height = 8;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    if (g) {
+      g.drawImage(img, 0, 0, 8, 8);
+      const d = g.getImageData(0, 0, 8, 8).data;
+      const sum = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += Math.pow(d[i + k] / 255, 2.2);
+      v = Math.max(...sum) / 64;
+    }
+  } catch {
+    v = 1;
+  }
+  texMean.set(img as object, v);
+  return v;
+}
 /**
  * Some exported models carry no normals, or zero-length ones. The ambient occlusion pass reads them, gets NaN and paints
  * the whole item black (high quality, camera low). Done once per geometry: it is shared by every item with that model.
@@ -396,8 +436,19 @@ function tameModel(root: THREE.Object3D, light: boolean) {
       }
       const top = Math.max(std.color.r, std.color.g, std.color.b);
       if (top > MAX_ALBEDO) std.color.multiplyScalar(MAX_ALBEDO / top);
-      // a glossy light top right under a pendant turns into a white hot spot: polished stone reads fine a little matter
-      if (!light && std.metalness < 0.5 && top > 0.6) std.roughness = Math.max(std.roughness, 0.45);
+      // what the surface really reflects: its colour times its texture's average
+      const seen = () => Math.max(std.color.r, std.color.g, std.color.b) * textureBrightness(std.map);
+      // a glossy pale surface (marble, quartz, white lacquer, ceramic) right under a pendant turned into a white hot spot
+      // that the night bloom blew up: honed and a shade darker it still reads as pale stone, and keeps its shape
+      if (!light && std.metalness < 0.5 && std.roughness < 0.5 && seen() > 0.6) {
+        std.roughness = 0.7;
+        std.color.multiplyScalar(GLOSSY_ALBEDO / seen());
+      }
+      // ...and a near-black one turned into a flat black hole at night: lifted to a very dark grey it shows its shape
+      if (!light && std.metalness < 0.5 && seen() < MIN_ALBEDO) {
+        if (seen() <= 1e-4) std.color.setScalar(MIN_ALBEDO);
+        else std.color.multiplyScalar(MIN_ALBEDO / seen());
+      }
       if (!light) { std.emissive.set('#000000'); std.emissiveMap = null; std.emissiveIntensity = 0; }
       // a light's shade (paper, fabric, glass, a pale metal globe) glows warm at night, lit from the bulb inside;
       // its texture stays visible through the glow. Near-black parts (canopy, cord) stay dark.
@@ -1121,8 +1172,10 @@ export function Scene3D({ floors, elements, floorId, selectedId, highlightIds, c
       ro.disconnect();
       controls.dispose();
       disposeOwn(scene);
+      // the textures too: material.dispose() leaves them on the GPU, and their decoded images stay in memory until
+      // closed. Each 3D mount loads its own copies, so a few 2D/3D or compare switches ran the tab out of memory
       ctx.current?.models.forEach((p) => p.then((g) => g.scene.traverse((o) => {
-        if (o instanceof THREE.Mesh) { o.geometry.dispose(); (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose()); }
+        if (o instanceof THREE.Mesh) { o.geometry.dispose(); (Array.isArray(o.material) ? o.material : [o.material]).forEach(disposeMaterial); }
       })).catch(() => undefined));
       post.dispose();
       scene.environment = null;

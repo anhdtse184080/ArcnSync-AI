@@ -1357,6 +1357,12 @@ export const en = {
     progressChosen: 'Selected {done}/{total} items',
     // vi: Món chưa chọn tiếp theo
     nextUnchosen: 'Next unchosen item',
+    // vi: Tự chọn {n} món còn lại
+    fillRest: { one: 'Auto-pick {n} item', other: 'Auto-pick {n} items' },
+    fillHint: 'Picks products for every item without one: the ones used before, then the project\'s style and the closest size. Nothing is saved yet.',
+    filled: { one: 'Picked a product for {n} item. Check it, then save.', other: 'Picked products for {n} items. Check them, then save.' },
+    fillLeft: { one: '{n} item has no product close to its size. Pick it yourself.', other: '{n} items have no product close to their size. Pick them yourself.' },
+    fillUndo: 'Undo',
     // vi: Đã chọn đủ
     allChosen: 'All chosen',
     // vi: Phòng của tôi
@@ -1561,7 +1567,7 @@ export const en = {
     changes: { one: '{n} change', other: '{n} changes' },
     all: 'All',
     allRooms: 'All rooms',
-    sameLayout: 'Nothing moved. Only the products are different, so the 2D plans look the same.',
+    sameLayout: 'Nothing moved. Only the products are different, so the 2D plans look the same. Click a line to see where that item is.',
     allKinds: 'All changes',
     kindFilter: 'Kind of change',
     noRoom: 'Other',
@@ -1573,6 +1579,7 @@ export const en = {
     noneShown: 'No change matches the filter.',
     before: 'Before',
     after: 'After',
+    noProduct: 'No product',
     oldPlace: 'Dashed: old place. The arrow shows where it went.',
     along: 'With {items}',
     unchosen: { one: '{n} item has no product chosen yet.', other: '{n} items have no product chosen yet.' },

@@ -120,10 +120,10 @@ test('signup, wrong OTP and email OTP activation', async ({ page }) => {
   await expect(page.getByTestId('verify-otp-form')).toBeVisible();
 
   const resendButton = page.getByTestId('resend-otp');
-  await expect(resendButton).toBeEnabled({ timeout: 25_000 });
+  // UI-AUTH-14 (BUG-07 fixed 22/12/2026): the button waits the BE OTP cooldown of 60s, so the first click is accepted.
+  await expect(resendButton).toBeEnabled({ timeout: 65_000 });
   await resendButton.click();
-  // FE enables resend after 20s; current BE OTP cooldown is 60s and rejects this attempt.
-  await expect(page.getByRole('status').or(page.getByRole('alert')).first()).toBeVisible();
+  await expect(page.getByText('A new OTP code has been sent to your email.')).toBeVisible({ timeout: MAIL_ACTION_TIMEOUT });
 
   const otp = await waitForOtp(alias, sentAt);
   await page.locator('#verify-otp').fill('000000');

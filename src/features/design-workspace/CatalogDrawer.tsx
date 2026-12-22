@@ -23,7 +23,7 @@ interface Props {
 
 const PAGE = 24;
 
-const toProduct = (p: CatalogProduct): Product => ({
+export const toProduct = (p: CatalogProduct): Product => ({
   id: p.id, name: p.name, sku: p.sku, block_code: p.blockCode, supplier_name: p.supplier?.companyName ?? '',
   unit_price: p.price, thumbnail_url: p.thumbnailUrl, model_3d_url: p.model3dUrl,
   width_mm: p.widthMm, depth_mm: p.depthMm, height_mm: p.heightMm, specifications: p.specifications,

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { ReactNode } from 'react';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { t } from '@/i18n';
@@ -7,12 +7,26 @@ import { Z } from './zIndex';
 import { holdForDialog } from './toastStore';
 
 /**
- * Dialog: Esc, the backdrop and the × button close it; focus moves inside (to [autofocus] or the first field, not the
+ * Dialog: Esc and the × button close it. A click on the backdrop closes it only when the dialog has no fields, so a
+ * missed click beside a half-filled form never throws the input away; a press that starts inside and ends outside
+ * (selecting text in a field) never counts as a backdrop click. focus moves inside (to [autofocus] or the first field, not the
  * ×) and stays there with Tab. Opens with a short fade and lift (bottom sheet on phones); reduced motion: no movement.
  */
 export function Modal({ title, onClose, children, footer, size = 'sm' }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: 'sm' | 'md' | 'lg' }) {
   const box = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
+  const pressedBackdrop = useRef(false);
+  const onBackdrop = (e: ReactMouseEvent) => {
+    const fromBackdrop = pressedBackdrop.current && e.target === e.currentTarget;
+    pressedBackdrop.current = false;
+    if (!fromBackdrop) return;
+    if (box.current?.querySelector('input:not([type="hidden"]), select, textarea, [contenteditable="true"]')) {
+      // a form: stay open and nudge the panel so it is clear the click was outside
+      box.current.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.015)' }, { transform: 'scale(1)' }], { duration: 180 });
+      return;
+    }
+    onClose();
+  };
   useEffect(() => { close.current = onClose; });
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -37,7 +51,8 @@ export function Modal({ title, onClose, children, footer, size = 'sm' }: { title
   // rendered on <body>: a dialog opened from a side panel (transformed or blurred ancestor) would otherwise be
   // trapped inside that panel instead of covering the page
   return createPortal(
-    <div className={`modal-backdrop fixed inset-0 ${Z.modal} flex items-end justify-center bg-dark/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4`} onClick={onClose}>
+    <div className={`modal-backdrop fixed inset-0 ${Z.modal} flex items-end justify-center bg-dark/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4`}
+      onMouseDown={(e) => { pressedBackdrop.current = e.target === e.currentTarget; }} onClick={onBackdrop}>
       <div ref={box} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}
         className={`modal-panel flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl border border-line bg-surface shadow-float sm:rounded-2xl ${size === 'lg' ? 'sm:max-w-4xl' : size === 'md' ? 'sm:max-w-xl' : 'sm:max-w-md'}`}>
         {/* Grab handle: reads as a sheet on phones */}
